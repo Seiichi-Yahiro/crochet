@@ -1,0 +1,27 @@
+# install with:
+# cargo install --force cargo-make
+
+# run with:
+# cargo make <task name>
+
+[config]
+default_to_workspace = false
+
+[tasks.clean_build_folder]
+script_runner = "@duckscript"
+script = '''
+rm -r ./pkg
+mkdir ./pkg
+'''
+
+[tasks.web]
+command = "wasm-pack"
+install_crate = { crate_name = "wasm-pack", binary = "wasm-pack", test_arg = "--help" }
+args = [
+    "build",
+    "--target", "bundler",
+    "--weak-refs",
+    "--release",
+    ".",
+]
+dependencies = ["clean_build_folder"]
