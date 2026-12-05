@@ -1,7 +1,9 @@
-mod graph;
-mod parser;
-mod pattern;
+#![feature(deref_patterns)]
+
 mod camera;
+mod graph;
+pub mod parser;
+mod pattern;
 
 use crate::camera::{CameraPlugin, PanOrbitCamera, PanOrbitCameraSettings};
 use crate::graph::CrochetGraph;

@@ -14,5 +14,5 @@ wasm-opt = false
 
 [dependencies]
 bevy = { version = "0.19.1", features = ["bevy_dev_tools"] }
-nom = "8.0.0"
 wasm-bindgen = "0.2.128"
+chumsky = { version = "0.13.0", features = ["debug"] }
