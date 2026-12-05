@@ -1,4 +1,3 @@
+mod chumsky_ext;
 mod instruction;
-mod keyword;
-pub mod pattern;
-mod stitch;
+mod lexer;
