@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 #[test]
 fn parse_tog_strings() {
@@ -16,7 +17,7 @@ fn parse_tog_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -41,7 +42,7 @@ fn parse_dec_minus_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -66,7 +67,7 @@ fn parse_dec_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -96,19 +97,25 @@ fn parse_sc2tog() {
 }
 
 #[test]
-fn parse_sc2together() {
-    let result = parse("sc2together");
+fn parse_40sc30together() {
+    let result = parse("40sc30together");
     assert_matches!(
         result,
         Ok(Instruction::Stitch {
-            repeat: None,
+            repeat: Some(RepeatMaybeStar {
+                amount: Spanned {
+                    inner: Integer(40),
+                    ..
+                },
+                star: None,
+            }),
             stitch: Spanned {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
             suffix: Some(StitchSuffix::Tog {
                 amount: Spanned {
-                    inner: Integer(2),
+                    inner: Integer(30),
                     ..
                 },
                 tog: Spanned {
@@ -137,6 +144,7 @@ fn parse_sc_minus_dec() {
                     inner: DecVariant::Dec,
                     ..
                 },
+                over: None,
             })
         })
     );
@@ -159,6 +167,7 @@ fn parse_sc_minus_decrease() {
                     inner: DecVariant::Decrease,
                     ..
                 },
+                over: None,
             })
         })
     );
@@ -175,60 +184,72 @@ fn parse_sc_minus_dec_over_next_2_sts() {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
-            suffix: Some(StitchSuffix::DecOver {
+            suffix: Some(StitchSuffix::Dec {
                 hyphen: Spanned { .. },
                 dec: Spanned {
                     inner: DecVariant::Dec,
                     ..
                 },
-                over: DecOverSuffix {
+                over: Some(DecOverSuffix {
                     over: Spanned { .. },
                     next: Some(_),
-                    amount: Spanned { .. },
+                    amount: Spanned {
+                        inner: Integer(2),
+                        ..
+                    },
                     stitches: Spanned {
                         inner: StitchesVariant::Sts,
                         ..
                     }
-                },
+                }),
             })
         })
     );
 }
 
 #[test]
-fn parse_sc_minus_dec_over_next_2_stitches() {
-    let result = parse("sc-dec over next 2 stitches");
+fn parse_2_star_sc_minus_dec_over_next_2_stitches() {
+    let result = parse("2 * sc-dec over next 2 stitches");
     assert_matches!(
         result,
         Ok(Instruction::Stitch {
-            repeat: None,
+            repeat: Some(RepeatMaybeStar {
+                amount: Spanned {
+                    inner: Integer(2),
+                    ..
+                },
+                star: Some(Spanned { .. }),
+            }),
             stitch: Spanned {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
-            suffix: Some(StitchSuffix::DecOver {
+            suffix: Some(StitchSuffix::Dec {
                 hyphen: Spanned { .. },
                 dec: Spanned {
                     inner: DecVariant::Dec,
                     ..
                 },
-                over: DecOverSuffix {
+                over: Some(DecOverSuffix {
                     over: Spanned { .. },
                     next: Some(_),
-                    amount: Spanned { .. },
+                    amount: Spanned {
+                        inner: Integer(2),
+                        ..
+                    },
                     stitches: Spanned {
                         inner: StitchesVariant::Stitches,
                         ..
                     }
-                },
+                }),
             })
         })
     );
 }
 
 #[test]
-fn parse_sc_minus_dec_over_2_sts() {
-    let result = parse("sc-dec over 2 sts");
+fn parse_sc_minus_dec_over_10_sts() {
+    let result = parse("sc-dec over 10 sts");
     assert_matches!(
         result,
         Ok(Instruction::Stitch {
@@ -237,21 +258,24 @@ fn parse_sc_minus_dec_over_2_sts() {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
-            suffix: Some(StitchSuffix::DecOver {
+            suffix: Some(StitchSuffix::Dec {
                 hyphen: Spanned { .. },
                 dec: Spanned {
                     inner: DecVariant::Dec,
                     ..
                 },
-                over: DecOverSuffix {
+                over: Some(DecOverSuffix {
                     over: Spanned { .. },
                     next: None,
-                    amount: Spanned { .. },
+                    amount: Spanned {
+                        inner: Integer(10),
+                        ..
+                    },
                     stitches: Spanned {
                         inner: StitchesVariant::Sts,
                         ..
                     }
-                },
+                }),
             })
         })
     );
@@ -264,7 +288,10 @@ fn parse_dec() {
         result,
         Ok(Instruction::Dec {
             repeat: None,
-            dec: Spanned { .. },
+            dec: Spanned {
+                inner: DecVariant::Dec,
+                ..
+            },
             over: None,
         })
     );
@@ -277,7 +304,10 @@ fn parse_decrease() {
         result,
         Ok(Instruction::Dec {
             repeat: None,
-            dec: Spanned { .. },
+            dec: Spanned {
+                inner: DecVariant::Decrease,
+                ..
+            },
             over: None,
         })
     );
@@ -289,33 +319,17 @@ fn parse_2dec() {
     assert_matches!(
         result,
         Ok(Instruction::Dec {
-            repeat: Some(Repeat {
+            repeat: Some(RepeatMaybeStar {
                 amount: Spanned {
                     inner: Integer(2),
                     ..
                 },
                 star: None
             }),
-            dec: Spanned { .. },
-            over: None,
-        })
-    );
-}
-
-#[test]
-fn parse_2decrease() {
-    let result = parse("2decrease");
-    assert_matches!(
-        result,
-        Ok(Instruction::Dec {
-            repeat: Some(Repeat {
-                amount: Spanned {
-                    inner: Integer(2),
-                    ..
-                },
-                star: None
-            }),
-            dec: Spanned { .. },
+            dec: Spanned {
+                inner: DecVariant::Dec,
+                ..
+            },
             over: None,
         })
     );
@@ -327,12 +341,21 @@ fn parse_2dec_over_next_5_sts() {
     assert_matches!(
         result,
         Ok(Instruction::Dec {
-            repeat: Some(_),
+            repeat: Some(RepeatMaybeStar {
+                amount: Spanned {
+                    inner: Integer(2),
+                    ..
+                },
+                star: None
+            }),
             dec: Spanned { .. },
             over: Some(DecOverSuffix {
                 over: Spanned { .. },
                 next: Some(_),
-                amount: Spanned { .. },
+                amount: Spanned {
+                    inner: Integer(5),
+                    ..
+                },
                 stitches: Spanned {
                     inner: StitchesVariant::Sts,
                     ..
@@ -348,12 +371,21 @@ fn parse_2dec_over_next_5_stitches() {
     assert_matches!(
         result,
         Ok(Instruction::Dec {
-            repeat: Some(_),
+            repeat: Some(RepeatMaybeStar {
+                amount: Spanned {
+                    inner: Integer(2),
+                    ..
+                },
+                star: None
+            }),
             dec: Spanned { .. },
             over: Some(DecOverSuffix {
                 over: Spanned { .. },
                 next: Some(_),
-                amount: Spanned { .. },
+                amount: Spanned {
+                    inner: Integer(5),
+                    ..
+                },
                 stitches: Spanned {
                     inner: StitchesVariant::Stitches,
                     ..
@@ -369,12 +401,21 @@ fn parse_2dec_over_5_sts() {
     assert_matches!(
         result,
         Ok(Instruction::Dec {
-            repeat: Some(_),
+            repeat: Some(RepeatMaybeStar {
+                amount: Spanned {
+                    inner: Integer(2),
+                    ..
+                },
+                star: None
+            }),
             dec: Spanned { .. },
             over: Some(DecOverSuffix {
                 over: Spanned { .. },
                 next: None,
-                amount: Spanned { .. },
+                amount: Spanned {
+                    inner: Integer(5),
+                    ..
+                },
                 stitches: Spanned {
                     inner: StitchesVariant::Sts,
                     ..

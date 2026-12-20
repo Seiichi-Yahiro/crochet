@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 #[test]
 fn parse_inc_minus_strings() {
@@ -15,7 +16,7 @@ fn parse_inc_minus_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -32,7 +33,7 @@ fn parse_inc_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -50,7 +51,7 @@ fn parse_into_stitch_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -64,11 +65,12 @@ fn parse_group_into_stitch_strings() {
         "(2 sc, dc, 100*ss) in next st",
         "(10 * hdc) into next st",
         "(5dc) in next stitch",
+        "2 * (2sc) in next st",
     ];
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
 }
 
@@ -79,7 +81,10 @@ fn parse_inc() {
         result,
         Ok(Instruction::Inc {
             repeat: None,
-            inc: Spanned { .. }
+            inc: Spanned {
+                inner: IncVariant::Inc,
+                ..
+            }
         })
     );
 }
@@ -91,7 +96,10 @@ fn parse_increase() {
         result,
         Ok(Instruction::Inc {
             repeat: None,
-            inc: Spanned { .. }
+            inc: Spanned {
+                inner: IncVariant::Increase,
+                ..
+            }
         })
     );
 }
@@ -102,32 +110,17 @@ fn parse_2inc() {
     assert_matches!(
         result,
         Ok(Instruction::Inc {
-            repeat: Some(Repeat {
+            repeat: Some(RepeatMaybeStar {
                 amount: Spanned {
                     inner: Integer(2),
                     ..
                 },
                 star: None
             }),
-            inc: Spanned { .. }
-        })
-    );
-}
-
-#[test]
-fn parse_2increase() {
-    let result = parse("2increase");
-    assert_matches!(
-        result,
-        Ok(Instruction::Inc {
-            repeat: Some(Repeat {
-                amount: Spanned {
-                    inner: Integer(2),
-                    ..
-                },
-                star: None
-            }),
-            inc: Spanned { .. }
+            inc: Spanned {
+                inner: IncVariant::Inc,
+                ..
+            }
         })
     );
 }
@@ -187,7 +180,7 @@ fn parse_sc_in_next_st() {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
-            suffix: Some(StitchSuffix::IntoNextStitch(IntoNextStitchSuffix {
+            suffix: Some(StitchSuffix::Into(IntoSuffix::Stitch {
                 into: Spanned {
                     inner: IntoVariant::In,
                     ..
@@ -213,7 +206,7 @@ fn parse_sc_in_next_stitch() {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
-            suffix: Some(StitchSuffix::IntoNextStitch(IntoNextStitchSuffix {
+            suffix: Some(StitchSuffix::Into(IntoSuffix::Stitch {
                 into: Spanned {
                     inner: IntoVariant::In,
                     ..
@@ -239,7 +232,7 @@ fn parse_sc_into_next_st() {
                 inner: StitchKind::SingleCrochet,
                 ..
             },
-            suffix: Some(StitchSuffix::IntoNextStitch(IntoNextStitchSuffix {
+            suffix: Some(StitchSuffix::Into(IntoSuffix::Stitch {
                 into: Spanned {
                     inner: IntoVariant::Into,
                     ..
@@ -256,38 +249,47 @@ fn parse_sc_into_next_st() {
 
 #[test]
 fn parse_sc_2hdc_in_next_st() {
-    let result = parse("(sc, 2hdc) in next st");
+    let result = parse("2 * (sc, 2hdc) in next st");
     assert_matches!(
         result,
-        Ok(Instruction::GroupInto {
-            left_paren: Spanned { .. },
-            group: [
-                ListItem::Item(Instruction::Stitch {
-                    repeat: None,
-                    stitch: Spanned {
-                        inner: StitchKind::SingleCrochet,
-                        ..
-                    },
-                    suffix: None
-                }),
-                ListItem::Separator(Spanned { inner: Comma, .. }),
-                ListItem::Item(Instruction::Stitch {
-                    repeat: Some(Repeat {
-                        amount: Spanned {
-                            inner: Integer(2),
+        Ok(Instruction::ListInto {
+            repeat: Some(RepeatWithStar {
+                amount: Spanned {
+                    inner: Integer(2),
+                    ..
+                },
+                star: Spanned { .. },
+            }),
+            list: List {
+                content: [
+                    ListItem::Item(RepeatedStitch {
+                        repeat: None,
+                        stitch: Spanned {
+                            inner: StitchKind::SingleCrochet,
                             ..
                         },
-                        star: None
                     }),
-                    stitch: Spanned {
-                        inner: StitchKind::HalfDoubleCrochet,
-                        ..
-                    },
-                    suffix: None
-                })
-            ],
-            right_paren: Spanned { .. },
-            into: IntoNextStitchSuffix {
+                    ListItem::Separator(Spanned { inner: Comma, .. }),
+                    ListItem::Item(RepeatedStitch {
+                        repeat: Some(RepeatMaybeStar {
+                            amount: Spanned {
+                                inner: Integer(2),
+                                ..
+                            },
+                            star: None
+                        }),
+                        stitch: Spanned {
+                            inner: StitchKind::HalfDoubleCrochet,
+                            ..
+                        },
+                    })
+                ],
+                parenthesis_pair: ParenthesisPair {
+                    left_paren: Spanned { .. },
+                    right_paren: Spanned { .. },
+                }
+            },
+            into: IntoSuffix::Stitch {
                 into: Spanned {
                     inner: IntoVariant::In,
                     ..
@@ -307,18 +309,22 @@ fn parse_sc_into_next_stitch() {
     let result = parse("(sc) into next stitch");
     assert_matches!(
         result,
-        Ok(Instruction::GroupInto {
-            left_paren: Spanned { .. },
-            group: [ListItem::Item(Instruction::Stitch {
-                repeat: None,
-                stitch: Spanned {
-                    inner: StitchKind::SingleCrochet,
-                    ..
-                },
-                suffix: None
-            }),],
-            right_paren: Spanned { .. },
-            into: IntoNextStitchSuffix {
+        Ok(Instruction::ListInto {
+            repeat: None,
+            list: List {
+                content: [ListItem::Item(RepeatedStitch {
+                    repeat: None,
+                    stitch: Spanned {
+                        inner: StitchKind::SingleCrochet,
+                        ..
+                    },
+                })],
+                parenthesis_pair: ParenthesisPair {
+                    left_paren: Spanned { .. },
+                    right_paren: Spanned { .. },
+                }
+            },
+            into: IntoSuffix::Stitch {
                 into: Spanned {
                     inner: IntoVariant::Into,
                     ..

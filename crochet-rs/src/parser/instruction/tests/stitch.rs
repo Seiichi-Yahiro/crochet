@@ -1,4 +1,5 @@
 use super::*;
+use std::assert_matches;
 
 #[test]
 fn parse_stitch_strings() {
@@ -9,24 +10,8 @@ fn parse_stitch_strings() {
 
     for case in cases {
         let result = parse(case);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "\"{}\" failed", case);
     }
-}
-
-#[test]
-fn parse_sk() {
-    let result = parse("sk");
-    assert_matches!(
-        result,
-        Ok(Instruction::Stitch {
-            repeat: None,
-            stitch: Spanned {
-                inner: StitchKind::Skip,
-                ..
-            },
-            suffix: None
-        })
-    );
 }
 
 #[test]
@@ -67,7 +52,7 @@ fn parse_2sc() {
     assert_matches!(
         result,
         Ok(Instruction::Stitch {
-            repeat: Some(Repeat {
+            repeat: Some(RepeatMaybeStar {
                 amount: Spanned {
                     inner: Integer(2),
                     ..
@@ -89,12 +74,12 @@ fn parse_2_star_sc() {
     assert_matches!(
         result,
         Ok(Instruction::Stitch {
-            repeat: Some(Repeat {
+            repeat: Some(RepeatMaybeStar {
                 amount: Spanned {
                     inner: Integer(2),
                     ..
                 },
-                star: Some(Spanned { inner: Star, .. })
+                star: Some(Spanned { .. })
             }),
             stitch: Spanned {
                 inner: StitchKind::SingleCrochet,

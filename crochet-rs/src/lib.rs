@@ -4,11 +4,11 @@ mod camera;
 mod graph;
 pub mod parser;
 mod pattern;
+mod utils;
 
 use crate::camera::{CameraPlugin, PanOrbitCamera, PanOrbitCameraSettings};
 use crate::graph::CrochetGraph;
 use crate::graph::EdgeWithNodes;
-use crate::parser::pattern::parse_pattern;
 use bevy::color;
 use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy::prelude::*;
@@ -16,7 +16,6 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Message)]
 struct SetPatternStringEvent(String);
-
 
 #[derive(Debug, Clone)]
 pub struct ReactEvent {
@@ -32,14 +31,12 @@ pub enum ReactEventKind {
 
 static REACT_EVENT_QUEUE: std::sync::Mutex<Vec<ReactEvent>> = std::sync::Mutex::new(Vec::new());
 
-
 #[wasm_bindgen]
 pub fn send_to_bevy(kind: ReactEventKind, payload: String) {
     if let Ok(mut queue) = REACT_EVENT_QUEUE.lock() {
         queue.push(ReactEvent { kind, payload });
     }
 }
-
 
 fn process_react_events(mut set_pattern_event: MessageWriter<SetPatternStringEvent>) {
     if let Ok(mut queue) = REACT_EVENT_QUEUE.lock() {
@@ -56,13 +53,16 @@ fn process_react_events(mut set_pattern_event: MessageWriter<SetPatternStringEve
     }
 }
 
-fn on_set_pattern_string(mut events: MessageReader<SetPatternStringEvent>, mut graph: ResMut<CrochetGraph>) {
+fn on_set_pattern_string(
+    mut events: MessageReader<SetPatternStringEvent>,
+    mut graph: ResMut<CrochetGraph>,
+) {
     if let Some(SetPatternStringEvent(value)) = events.read().last() {
-        if let Ok((_, pattern)) = parse_pattern(value) {
+        /*if let Ok((_, pattern)) = parse_pattern(value) {
             *graph = CrochetGraph::from(&pattern);
         } else {
             info!("Invalid pattern");
-        }
+        }*/
     }
 }
 
@@ -84,7 +84,13 @@ pub fn run_bevy(canvas_selector: String) {
         .add_message::<SetPatternStringEvent>()
         .insert_resource(CrochetGraph::new())
         .add_systems(Startup, setup)
-        .add_systems(Update, ((process_react_events, on_set_pattern_string).chain(), (update_graph, giz).chain()))
+        .add_systems(
+            Update,
+            (
+                (process_react_events, on_set_pattern_string).chain(),
+                (update_graph, giz).chain(),
+            ),
+        )
         .add_plugins(CameraPlugin)
         .run();
 }
@@ -99,7 +105,7 @@ fn setup(mut commands: Commands) {
         }),
         Transform::from_xyz(0.0, 0.1, 0.1).looking_at(Vec3::ZERO, Vec3::Y),
         PanOrbitCamera::default(),
-        PanOrbitCameraSettings::default()
+        PanOrbitCameraSettings::default(),
     ));
 
     commands.spawn((
@@ -129,6 +135,3 @@ fn giz(mut gizmos: Gizmos, graph: Res<CrochetGraph>) {
         );
     }
 }
-
-
-

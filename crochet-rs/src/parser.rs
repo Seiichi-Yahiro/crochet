@@ -1,3 +1,3 @@
 mod chumsky_ext;
-mod instruction;
+pub mod instruction;
 mod lexer;

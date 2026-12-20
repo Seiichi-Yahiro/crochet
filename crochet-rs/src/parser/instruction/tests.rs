@@ -1,11 +1,11 @@
 mod decrease;
 mod increase;
+mod list;
 mod magic_ring;
 mod stitch;
 
 use super::*;
 use chumsky::input::Stream;
-use std::assert_matches;
 
 fn parse(input: &str) -> Result<Instruction, Vec<Rich<'_, Token<'_>, SimpleSpan, ParseError>>> {
     let tokens = Token::lex(input);
