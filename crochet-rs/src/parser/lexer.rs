@@ -1,8 +1,25 @@
 use chumsky::prelude::*;
 use std::fmt::Display;
+use std::num::IntErrorKind;
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum Token<'src> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenError {
+    IntegerOverflow(String),
+    UnknownKeyword(String),
+    UnknownSymbol(String),
+    Unknown,
+}
+
+impl Display for TokenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
+        write!(f, "{:?}", self)
+    }
+}
+
+pub type Extra<'src> = extra::Err<Rich<'src, char, SimpleSpan, TokenError>>;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Token {
     // Keywords
     Sk,
     Ch,
@@ -43,12 +60,12 @@ pub enum Token<'src> {
     RightParen,
 
     // Other
-    Integer(&'src str),
+    Integer(u32),
     NewLine,
-    Unknown(&'src str),
+    Error,
 }
 
-impl<'src> Display for Token<'src> {
+impl Display for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let value = match self {
             Token::Sk => "sk",
@@ -86,16 +103,16 @@ impl<'src> Display for Token<'src> {
             Token::Star => "*",
             Token::LeftParen => "(",
             Token::RightParen => ")",
-            Token::Integer(i) => i,
+            Token::Integer(i) => &i.to_string(),
             Token::NewLine => "newline",
-            Token::Unknown(s) => s,
+            Token::Error => "error",
         };
 
         write!(f, "{}", value)
     }
 }
 
-fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str> {
+fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str, Extra<'src>> {
     any()
         .filter(char::is_ascii_alphabetic)
         .repeated()
@@ -103,8 +120,8 @@ fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str> {
         .to_slice()
 }
 
-fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token<'src>> {
-    alpha1().map::<Token<'src>, _>(|s| match s.to_lowercase().as_str() {
+fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
+    alpha1().validate(|s, extra, emitter| match s.to_lowercase().as_str() {
         "sk" => Token::Sk,
         "ch" => Token::Ch,
         "ss" => Token::Ss,
@@ -135,39 +152,66 @@ fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token<'src>> {
         "st" => Token::St,
         "into" => Token::Into,
         "in" => Token::In,
-        _ => Token::Unknown(s),
+        _ => {
+            emitter.emit(Rich::custom(
+                extra.span(),
+                TokenError::UnknownKeyword(s.to_string()),
+            ));
+            Token::Error
+        }
     })
 }
 
-fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token<'src>> {
-    any().to_slice().map(|s| match s {
+fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
+    any().to_slice().validate(|s, extra, emitter| match s {
         "," => Token::Comma,
         "-" => Token::Hyphen,
         "*" => Token::Star,
         "(" => Token::LeftParen,
         ")" => Token::RightParen,
-        _ => Token::Unknown(s),
+        _ => {
+            emitter.emit(Rich::custom(
+                extra.span(),
+                TokenError::UnknownSymbol(s.to_string()),
+            ));
+            Token::Error
+        }
     })
 }
 
-fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token<'src>> {
-    text::digits(10).to_slice().map(Token::Integer)
+fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
+    text::digits(10)
+        .to_slice()
+        .validate(
+            |value: &'src str, extra, emitter| match value.parse::<u32>() {
+                Ok(int) => Token::Integer(int),
+                Err(error) => {
+                    let parse_error = match error.kind() {
+                        IntErrorKind::PosOverflow => TokenError::IntegerOverflow(value.to_string()),
+                        _ => TokenError::Unknown,
+                    };
+
+                    emitter.emit(Rich::custom(extra.span(), parse_error));
+                    Token::Error
+                }
+            },
+        )
 }
 
-fn token_parser<'src>() -> impl Parser<'src, &'src str, (Token<'src>, SimpleSpan)> {
+fn token_parser<'src>() -> impl Parser<'src, &'src str, (Token, SimpleSpan), Extra<'src>> {
     choice((integer_parser(), keyword_parser(), symbol_parser()))
         .map_with(|token, extra| (token, extra.span()))
 }
 
-fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token<'src>, SimpleSpan)>> {
+fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, Extra<'src>> {
     token_parser()
         .padded() // TODO this eats newlines
         .repeated()
         .collect()
 }
 
-impl<'src> Token<'src> {
-    pub fn lex(input: &str) -> Vec<(Token<'_>, SimpleSpan)> {
+impl Token {
+    pub fn lex(input: &str) -> Vec<(Token, SimpleSpan)> {
         lexer()
             .parse(input)
             .into_output()
@@ -178,6 +222,7 @@ impl<'src> Token<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chumsky::error::RichReason;
 
     #[test]
     fn should_lex_stitch_keywords() {
@@ -267,9 +312,9 @@ mod tests {
         assert_eq!(
             result,
             Ok([
-                (Token::Integer("1230"), 0..4),
-                (Token::Integer("0"), 5..6),
-                (Token::Integer("007"), 7..10),
+                (Token::Integer(1230), 0..4),
+                (Token::Integer(0), 5..6),
+                (Token::Integer(007), 7..10),
             ]
             .into_iter()
             .map(|(token, range)| (token, SimpleSpan::from(range)))
@@ -279,20 +324,49 @@ mod tests {
 
     #[test]
     fn should_lex_unknown() {
-        let result = lexer().parse("ints !$haä").into_result();
+        let (output, errors) = lexer().parse("ints !$haä").into_output_errors();
 
         assert_eq!(
-            result,
-            Ok([
-                (Token::Unknown("ints"), 0..4),
-                (Token::Unknown("!"), 5..6),
-                (Token::Unknown("$"), 6..7),
-                (Token::Unknown("ha"), 7..9),
-                (Token::Unknown("ä"), 9..11),
+            output,
+            Some(
+                [
+                    (Token::Error, 0..4),
+                    (Token::Error, 5..6),
+                    (Token::Error, 6..7),
+                    (Token::Error, 7..9),
+                    (Token::Error, 9..11),
+                ]
+                .into_iter()
+                .map(|(token, range)| (token, SimpleSpan::from(range)))
+                .collect()
+            )
+        );
+
+        let errors = errors
+            .iter()
+            .map(|err| {
+                (
+                    match err.reason() {
+                        RichReason::Custom(error) => error.clone(),
+                        _ => TokenError::Unknown,
+                    },
+                    err.span().clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            errors,
+            [
+                (TokenError::UnknownKeyword("ints".to_string()), 0..4),
+                (TokenError::UnknownSymbol("!".to_string()), 5..6),
+                (TokenError::UnknownSymbol("$".to_string()), 6..7),
+                (TokenError::UnknownKeyword("ha".to_string()), 7..9),
+                (TokenError::UnknownSymbol("ä".to_string()), 9..11)
             ]
             .into_iter()
             .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect())
+            .collect::<Vec<_>>()
         )
     }
 }

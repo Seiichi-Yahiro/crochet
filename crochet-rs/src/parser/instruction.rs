@@ -6,7 +6,6 @@ use crate::parser::lexer::Token;
 use crate::utils::Either;
 use chumsky::prelude::*;
 use std::fmt::Display;
-use std::num::IntErrorKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
@@ -232,11 +231,11 @@ pub enum Instruction {
 }
 
 fn terminal<'src, I, T>(
-    token: Token<'src>,
+    token: Token,
     value: T,
 ) -> impl Parser<'src, I, Spanned<T>, Extra<'src, I::Token>> + Copy
 where
-    I: Input<'src, Token = Token<'src>, Span = SimpleSpan>,
+    I: Input<'src, Token = Token, Span = SimpleSpan>,
     T: Copy,
 {
     just(token)
@@ -248,26 +247,13 @@ where
 
 fn int<'src, I>() -> impl Parser<'src, I, Spanned<Integer>, Extra<'src, I::Token>> + Copy
 where
-    I: Input<'src, Token = Token<'src>, Span = SimpleSpan>,
+    I: Input<'src, Token = Token, Span = SimpleSpan>,
 {
     select! {
-        Token::Integer(s) => s,
+        Token::Integer(int) => Integer(int),
     }
     .labelled("integer")
     .as_terminal()
-    .validate(|value, extra, emitter| match value.parse::<u32>() {
-        Ok(int) => Integer(int),
-        Err(error) => {
-            let parse_error = match error.kind() {
-                IntErrorKind::PosOverflow => ParseError::IntegerOverflow,
-                _ => ParseError::Unknown,
-            };
-
-            emitter.emit(Rich::custom(extra.span(), parse_error));
-
-            Integer(0)
-        }
-    })
     .to_spanned()
 }
 
@@ -276,7 +262,7 @@ fn non_empty_vec_of<'src, I, Item, Separator>(
     separator_p: impl Parser<'src, I, Separator, Extra<'src, I::Token>> + Clone,
 ) -> impl Parser<'src, I, Vec<ListItem<Item, Separator>>, Extra<'src, I::Token>> + Clone
 where
-    I: Input<'src, Token = Token<'src>, Span = SimpleSpan>,
+    I: Input<'src, Token = Token, Span = SimpleSpan>,
 {
     let item = item_p.map(ListItem::Item);
     let separator = separator_p.map(ListItem::Separator);
@@ -291,7 +277,7 @@ where
 
 pub fn instruction_parser<'src, I>() -> impl Parser<'src, I, Instruction, Extra<'src, I::Token>>
 where
-    I: Input<'src, Token = Token<'src>, Span = SimpleSpan>,
+    I: Input<'src, Token = Token, Span = SimpleSpan>,
 {
     let stitch_without_insertion = choice((
         terminal(Token::Sk, StitchKind::Skip),
