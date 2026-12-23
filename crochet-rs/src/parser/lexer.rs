@@ -5,20 +5,20 @@ use std::fmt::Display;
 use std::num::IntErrorKind;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TokenError {
+pub enum LexError {
     IntegerOverflow(String),
     UnknownKeyword(String),
     UnknownSymbol(String),
     Unknown,
 }
 
-impl Display for TokenError {
+impl Display for LexError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
         write!(f, "{:?}", self)
     }
 }
 
-pub type Extra<'src> = extra::Err<Rich<'src, char, SimpleSpan, TokenError>>;
+pub type LexExtra<'src> = extra::Err<Rich<'src, char, SimpleSpan, LexError>>;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Token {
@@ -114,7 +114,7 @@ impl Display for Token {
     }
 }
 
-fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str, Extra<'src>> {
+fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str, LexExtra<'src>> {
     any()
         .filter(|ch: &char| ch.is_alphabetic())
         .repeated()
@@ -122,7 +122,7 @@ fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str, Extra<'src>> {
         .to_slice()
 }
 
-fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
+fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token, LexExtra<'src>> {
     alpha1().validate(|s, extra, emitter| match s.to_lowercase().as_str() {
         "sk" => Token::Sk,
         "ch" => Token::Ch,
@@ -157,14 +157,14 @@ fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
         _ => {
             emitter.emit(Rich::custom(
                 extra.span(),
-                TokenError::UnknownKeyword(s.to_string()),
+                LexError::UnknownKeyword(s.to_string()),
             ));
             Token::Error
         }
     })
 }
 
-fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
+fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token, LexExtra<'src>> {
     any()
         .filter(char::is_ascii_punctuation)
         .to_slice()
@@ -177,14 +177,14 @@ fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
             _ => {
                 emitter.emit(Rich::custom(
                     extra.span(),
-                    TokenError::UnknownSymbol(s.to_string()),
+                    LexError::UnknownSymbol(s.to_string()),
                 ));
                 Token::Error
             }
         })
 }
 
-fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
+fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, LexExtra<'src>> {
     text::digits(10)
         .to_slice()
         .validate(
@@ -192,8 +192,8 @@ fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
                 Ok(int) => Token::Integer(int),
                 Err(error) => {
                     let parse_error = match error.kind() {
-                        IntErrorKind::PosOverflow => TokenError::IntegerOverflow(value.to_string()),
-                        _ => TokenError::Unknown,
+                        IntErrorKind::PosOverflow => LexError::IntegerOverflow(value.to_string()),
+                        _ => LexError::Unknown,
                     };
 
                     emitter.emit(Rich::custom(extra.span(), parse_error));
@@ -203,19 +203,19 @@ fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
         )
 }
 
-fn token_parser<'src>() -> impl Parser<'src, &'src str, (Token, SimpleSpan), Extra<'src>> {
+fn token_parser<'src>() -> impl Parser<'src, &'src str, (Token, SimpleSpan), LexExtra<'src>> {
     choice((
         integer_parser(),
         symbol_parser(),
         keyword_parser(),
         newline().to(Token::NewLine),
     ))
-    .map_err(|err| Rich::custom(*err.span(), TokenError::Unknown))
+    .map_err(|err| Rich::custom(*err.span(), LexError::Unknown))
     .recover_with(via_parser(any().to(Token::Error)))
     .map_with(|token, extra| (token, extra.span()))
 }
 
-fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, Extra<'src>> {
+fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, LexExtra<'src>> {
     token_parser()
         .padded_by(inline_whitespace())
         .repeated()
@@ -223,7 +223,7 @@ fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, Extra
 }
 
 impl Token {
-    pub fn lex(input: &str) -> (Vec<(Token, SimpleSpan)>, Vec<(TokenError, SimpleSpan)>) {
+    pub fn lex(input: &str) -> (Vec<(Token, SimpleSpan)>, Vec<(LexError, SimpleSpan)>) {
         let (output, errors) = lexer().parse(input).into_output_errors();
 
         let errors = errors
@@ -232,7 +232,7 @@ impl Token {
                 (
                     match err.reason() {
                         RichReason::Custom(error) => error.clone(),
-                        _ => TokenError::Unknown,
+                        _ => LexError::Unknown,
                     },
                     err.span().clone(),
                 )
@@ -374,7 +374,7 @@ mod tests {
                 .into_iter()
                 .map(|err| err.reason().clone())
                 .collect::<Vec<_>>(),
-            vec![RichReason::Custom(TokenError::UnknownKeyword(
+            vec![RichReason::Custom(LexError::UnknownKeyword(
                 "scsc".to_string()
             ))]
         )
@@ -391,7 +391,7 @@ mod tests {
                 .into_iter()
                 .map(|err| err.reason().clone())
                 .collect::<Vec<_>>(),
-            vec![RichReason::Custom(TokenError::UnknownKeyword(
+            vec![RichReason::Custom(LexError::UnknownKeyword(
                 "foo".to_string()
             ))]
         )
@@ -408,9 +408,7 @@ mod tests {
                 .into_iter()
                 .map(|err| err.reason().clone())
                 .collect::<Vec<_>>(),
-            vec![RichReason::Custom(TokenError::UnknownSymbol(
-                "@".to_string()
-            ))]
+            vec![RichReason::Custom(LexError::UnknownSymbol("@".to_string()))]
         )
     }
 
@@ -425,7 +423,7 @@ mod tests {
                 .into_iter()
                 .map(|err| err.reason().clone())
                 .collect::<Vec<_>>(),
-            vec![RichReason::Custom(TokenError::UnknownKeyword(
+            vec![RichReason::Custom(LexError::UnknownKeyword(
                 "löl".to_string()
             ))]
         )
@@ -442,7 +440,7 @@ mod tests {
                 .into_iter()
                 .map(|err| err.reason().clone())
                 .collect::<Vec<_>>(),
-            vec![RichReason::Custom(TokenError::Unknown)]
+            vec![RichReason::Custom(LexError::Unknown)]
         )
     }
 }

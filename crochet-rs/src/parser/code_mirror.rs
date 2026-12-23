@@ -71,7 +71,7 @@ pub fn code_mirror_tokenize(input: &str) -> Vec<Ts<CodeMirrorToken>> {
         _ => None,
     });
 
-    let errors = errors.into_iter().map(|(error, span)| CodeMirrorToken {
+    let errors = errors.into_iter().map(|(_error, span)| CodeMirrorToken {
         start: span.start,
         end: span.end,
         class_name: CodeMirrorClass::Error,

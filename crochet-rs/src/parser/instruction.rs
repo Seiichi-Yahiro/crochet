@@ -1,115 +1,12 @@
 #[cfg(test)]
 mod tests;
 
-use crate::parser::chumsky_ext::ParserExt;
+use crate::parser::ParseExtra;
 use crate::parser::lexer::Token;
+use crate::parser::terminal::*;
+use crate::parser::utils::{List, ParenthesisPair, non_empty_vec_of};
 use crate::utils::Either;
 use chumsky::prelude::*;
-use std::fmt::Display;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ParseError {
-    IntegerOverflow,
-    Unknown,
-}
-
-impl Display for ParseError {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
-        write!(fmt, "{:?}", self)
-    }
-}
-
-pub type Extra<'src, I> = extra::Err<Rich<'src, I, SimpleSpan, ParseError>>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Integer(pub u32);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StitchKind {
-    Skip,
-    Chain,
-    SlipStitch,
-    SingleCrochet,
-    HalfDoubleCrochet,
-    DoubleCrochet,
-    TrebleCrochet,
-    DoubleTrebleCrochet,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IncVariant {
-    Inc,
-    Increase,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DecVariant {
-    Dec,
-    Decrease,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TogVariant {
-    Tog,
-    Together,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Over;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IntoVariant {
-    In,
-    Into,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Next;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct A;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StitchVariant {
-    St,
-    Stitch,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StitchesVariant {
-    Sts,
-    Stitches,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Mr;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Mc;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Magic;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ring;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Circle;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Hyphen;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Star;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LeftParen;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RightParen;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Comma;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MagicRingVariant {
@@ -164,30 +61,10 @@ pub struct RepeatWithStar {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ListItem<I, S> {
-    Item(I),
-    Separator(S),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepeatedStitch {
     repeat: Option<RepeatMaybeStar>,
     stitch: Spanned<StitchKind>,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ParenthesisPair {
-    left_paren: Spanned<LeftParen>,
-    right_paren: Spanned<RightParen>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group<T> {
-    content: T,
-    parenthesis_pair: ParenthesisPair,
-}
-
-pub type List<T> = Group<Vec<ListItem<T, Spanned<Comma>>>>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntoSuffix {
@@ -230,52 +107,7 @@ pub enum Instruction {
     },
 }
 
-fn terminal<'src, I, T>(
-    token: Token,
-    value: T,
-) -> impl Parser<'src, I, Spanned<T>, Extra<'src, I::Token>> + Copy
-where
-    I: Input<'src, Token = Token, Span = SimpleSpan>,
-    T: Copy,
-{
-    just(token)
-        .to(value)
-        .to_spanned()
-        .labelled_with(move || token.to_string())
-        .as_terminal()
-}
-
-fn int<'src, I>() -> impl Parser<'src, I, Spanned<Integer>, Extra<'src, I::Token>> + Copy
-where
-    I: Input<'src, Token = Token, Span = SimpleSpan>,
-{
-    select! {
-        Token::Integer(int) => Integer(int),
-    }
-    .labelled("integer")
-    .as_terminal()
-    .to_spanned()
-}
-
-fn non_empty_vec_of<'src, I, Item, Separator>(
-    item_p: impl Parser<'src, I, Item, Extra<'src, I::Token>> + Clone,
-    separator_p: impl Parser<'src, I, Separator, Extra<'src, I::Token>> + Clone,
-) -> impl Parser<'src, I, Vec<ListItem<Item, Separator>>, Extra<'src, I::Token>> + Clone
-where
-    I: Input<'src, Token = Token, Span = SimpleSpan>,
-{
-    let item = item_p.map(ListItem::Item);
-    let separator = separator_p.map(ListItem::Separator);
-
-    item.clone()
-        .then(separator.then(item).repeated().collect::<Vec<_>>().or_not())
-        .map(|(head, tail)| {
-            let tail_iter = tail.into_iter().flatten().flat_map(|(sep, it)| [sep, it]);
-            std::iter::once(head).chain(tail_iter).collect::<Vec<_>>()
-        })
-}
-
-pub fn instruction_parser<'src, I>() -> impl Parser<'src, I, Instruction, Extra<'src, I::Token>>
+pub fn instruction_parser<'src, I>() -> impl Parser<'src, I, Instruction, ParseExtra<'src, I::Token>>
 where
     I: Input<'src, Token = Token, Span = SimpleSpan>,
 {
@@ -470,24 +302,12 @@ where
                 .map(|((repeat, left_paren), either)| match either {
                     Either::Left(((list, right_paren), into)) => Instruction::ListInto {
                         repeat,
-                        list: List {
-                            content: list,
-                            parenthesis_pair: ParenthesisPair {
-                                left_paren,
-                                right_paren,
-                            },
-                        },
+                        list: List::new(list, ParenthesisPair::new(left_paren, right_paren)),
                         into,
                     },
                     Either::Right((list, right_paren)) => Instruction::List {
                         repeat,
-                        list: List {
-                            content: list,
-                            parenthesis_pair: ParenthesisPair {
-                                left_paren,
-                                right_paren,
-                            },
-                        },
+                        list: List::new(list, ParenthesisPair::new(left_paren, right_paren)),
                     },
                 }),
             repeat_maybe_star

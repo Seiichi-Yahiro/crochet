@@ -5,6 +5,7 @@ mod magic_ring;
 mod stitch;
 
 use super::*;
+use crate::parser::ParseError;
 use chumsky::input::Stream;
 
 fn parse(input: &str) -> Result<Instruction, Vec<Rich<'_, Token, SimpleSpan, ParseError>>> {
