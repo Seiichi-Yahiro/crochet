@@ -8,15 +8,15 @@ type BevyCanvasProps = {
 };
 
 export const BevyCanvas = ({ className }: BevyCanvasProps) => {
-    const isBevyRunning = useRef(false);
+    const isBevyRunningRef = useRef(false);
 
     useEffect(() => {
-        if (isBevyRunning.current) {
+        if (isBevyRunningRef.current) {
             return;
         }
 
         run_bevy(`#${canvasId}`);
-        isBevyRunning.current = true;
+        isBevyRunningRef.current = true;
     }, []);
 
     return (

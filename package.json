@@ -8,6 +8,7 @@
     "scripts": {
         "prepare": "simple-git-hooks",
         "dev": "vite",
+        "lint": "eslint",
         "build:rust": "cd ./crochet-rs && cargo make web"
     },
     "dependencies": {
@@ -22,16 +23,22 @@
         "tailwindcss": "4.3.3"
     },
     "devDependencies": {
+        "@eslint-react/eslint-plugin": "5.30.9",
+        "@eslint/js": "10.0.1",
         "@types/node": "24.13.5",
         "@types/react": "19.3.0",
         "@types/react-dom": "19.3.0",
         "@vitejs/plugin-react": "6.1.1",
+        "eslint": "10.17.0",
+        "eslint-config-prettier": "10.2.0",
+        "globals": "17.15.1",
         "prettier": "3.9.8",
         "prettier-plugin-organize-imports": "4.3.0",
         "prettier-plugin-tailwindcss": "0.8.1",
         "pretty-quick": "4.2.2",
         "simple-git-hooks": "2.14.0",
-        "typescript": "7.1.2",
+        "typescript": "6.0.3",
+        "typescript-eslint": "8.77.0",
         "vite": "8.3.0",
         "vite-plugin-wasm": "3.6.0"
     },
