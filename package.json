@@ -6,6 +6,7 @@
         "node": ">=24.21"
     },
     "scripts": {
+        "prepare": "simple-git-hooks",
         "dev": "vite",
         "build:rust": "cd ./crochet-rs && cargo make web"
     },
@@ -28,8 +29,13 @@
         "prettier": "3.9.8",
         "prettier-plugin-organize-imports": "4.3.0",
         "prettier-plugin-tailwindcss": "0.8.1",
+        "pretty-quick": "4.2.2",
+        "simple-git-hooks": "2.14.0",
         "typescript": "7.1.2",
         "vite": "8.3.0",
         "vite-plugin-wasm": "3.6.0"
+    },
+    "simple-git-hooks": {
+        "pre-commit": "pnpm pretty-quick --staged"
     }
 }
