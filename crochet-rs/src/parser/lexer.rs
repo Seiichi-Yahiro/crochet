@@ -1,5 +1,6 @@
 use chumsky::error::RichReason;
 use chumsky::prelude::*;
+use chumsky::text::{inline_whitespace, newline};
 use std::fmt::Display;
 use std::num::IntErrorKind;
 
@@ -105,7 +106,7 @@ impl Display for Token {
             Token::LeftParen => "(",
             Token::RightParen => ")",
             Token::Integer(i) => &i.to_string(),
-            Token::NewLine => "newline",
+            Token::NewLine => "\\n",
             Token::Error => "error",
         };
 
@@ -115,7 +116,7 @@ impl Display for Token {
 
 fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str, Extra<'src>> {
     any()
-        .filter(char::is_ascii_alphabetic)
+        .filter(|ch: &char| ch.is_alphabetic())
         .repeated()
         .at_least(1)
         .to_slice()
@@ -164,20 +165,23 @@ fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
 }
 
 fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
-    any().to_slice().validate(|s, extra, emitter| match s {
-        "," => Token::Comma,
-        "-" => Token::Hyphen,
-        "*" => Token::Star,
-        "(" => Token::LeftParen,
-        ")" => Token::RightParen,
-        _ => {
-            emitter.emit(Rich::custom(
-                extra.span(),
-                TokenError::UnknownSymbol(s.to_string()),
-            ));
-            Token::Error
-        }
-    })
+    any()
+        .filter(char::is_ascii_punctuation)
+        .to_slice()
+        .validate(|s, extra, emitter| match s {
+            "," => Token::Comma,
+            "-" => Token::Hyphen,
+            "*" => Token::Star,
+            "(" => Token::LeftParen,
+            ")" => Token::RightParen,
+            _ => {
+                emitter.emit(Rich::custom(
+                    extra.span(),
+                    TokenError::UnknownSymbol(s.to_string()),
+                ));
+                Token::Error
+            }
+        })
 }
 
 fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
@@ -200,13 +204,20 @@ fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, Extra<'src>> {
 }
 
 fn token_parser<'src>() -> impl Parser<'src, &'src str, (Token, SimpleSpan), Extra<'src>> {
-    choice((integer_parser(), keyword_parser(), symbol_parser()))
-        .map_with(|token, extra| (token, extra.span()))
+    choice((
+        integer_parser(),
+        symbol_parser(),
+        keyword_parser(),
+        newline().to(Token::NewLine),
+    ))
+    .map_err(|err| Rich::custom(*err.span(), TokenError::Unknown))
+    .recover_with(via_parser(any().to(Token::Error)))
+    .map_with(|token, extra| (token, extra.span()))
 }
 
 fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, Extra<'src>> {
     token_parser()
-        .padded() // TODO this eats newlines
+        .padded_by(inline_whitespace())
         .repeated()
         .collect()
 }
@@ -336,50 +347,102 @@ mod tests {
     }
 
     #[test]
-    fn should_lex_unknown() {
-        let (output, errors) = lexer().parse("ints !$haä").into_output_errors();
+    fn should_lex_new_lines() {
+        let result = lexer().parse("\n\r \r\n").into_result();
 
         assert_eq!(
-            output,
-            Some(
-                [
-                    (Token::Error, 0..4),
-                    (Token::Error, 5..6),
-                    (Token::Error, 6..7),
-                    (Token::Error, 7..9),
-                    (Token::Error, 9..11),
-                ]
-                .into_iter()
-                .map(|(token, range)| (token, SimpleSpan::from(range)))
-                .collect()
-            )
-        );
-
-        let errors = errors
-            .iter()
-            .map(|err| {
-                (
-                    match err.reason() {
-                        RichReason::Custom(error) => error.clone(),
-                        _ => TokenError::Unknown,
-                    },
-                    err.span().clone(),
-                )
-            })
-            .collect::<Vec<_>>();
-
-        assert_eq!(
-            errors,
-            [
-                (TokenError::UnknownKeyword("ints".to_string()), 0..4),
-                (TokenError::UnknownSymbol("!".to_string()), 5..6),
-                (TokenError::UnknownSymbol("$".to_string()), 6..7),
-                (TokenError::UnknownKeyword("ha".to_string()), 7..9),
-                (TokenError::UnknownSymbol("ä".to_string()), 9..11)
+            result,
+            Ok([
+                (Token::NewLine, 0..1),
+                (Token::NewLine, 1..2),
+                (Token::NewLine, 3..5),
             ]
             .into_iter()
             .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect::<Vec<_>>()
+            .collect())
+        )
+    }
+
+    #[test]
+    fn should_fail_on_valid_keyword_chain() {
+        let (output, errors) = lexer().parse("scsc").into_output_errors();
+
+        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..4))]));
+
+        assert_eq!(
+            errors
+                .into_iter()
+                .map(|err| err.reason().clone())
+                .collect::<Vec<_>>(),
+            vec![RichReason::Custom(TokenError::UnknownKeyword(
+                "scsc".to_string()
+            ))]
+        )
+    }
+
+    #[test]
+    fn should_fail_on_unknown_keyword() {
+        let (output, errors) = lexer().parse("foo").into_output_errors();
+
+        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..3))]));
+
+        assert_eq!(
+            errors
+                .into_iter()
+                .map(|err| err.reason().clone())
+                .collect::<Vec<_>>(),
+            vec![RichReason::Custom(TokenError::UnknownKeyword(
+                "foo".to_string()
+            ))]
+        )
+    }
+
+    #[test]
+    fn should_fail_on_unknown_symbol() {
+        let (output, errors) = lexer().parse("@").into_output_errors();
+
+        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..1))]));
+
+        assert_eq!(
+            errors
+                .into_iter()
+                .map(|err| err.reason().clone())
+                .collect::<Vec<_>>(),
+            vec![RichReason::Custom(TokenError::UnknownSymbol(
+                "@".to_string()
+            ))]
+        )
+    }
+
+    #[test]
+    fn should_fail_on_non_ascii_word() {
+        let (output, errors) = lexer().parse("löl").into_output_errors();
+
+        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..4))]));
+
+        assert_eq!(
+            errors
+                .into_iter()
+                .map(|err| err.reason().clone())
+                .collect::<Vec<_>>(),
+            vec![RichReason::Custom(TokenError::UnknownKeyword(
+                "löl".to_string()
+            ))]
+        )
+    }
+
+    #[test]
+    fn should_fail_on_unknown_char() {
+        let (output, errors) = lexer().parse("💝").into_output_errors();
+
+        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..4))]));
+
+        assert_eq!(
+            errors
+                .into_iter()
+                .map(|err| err.reason().clone())
+                .collect::<Vec<_>>(),
+            vec![RichReason::Custom(TokenError::Unknown)]
         )
     }
 }
