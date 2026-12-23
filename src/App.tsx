@@ -3,7 +3,7 @@ import { PatternInput } from './PatternInput.tsx';
 
 export const App = () => {
     return (
-        <div className="flex size-full flex-row p-1">
+        <div className="flex size-full flex-row gap-1 p-1">
             <PatternInput className="flex-1" />
             <BevyCanvas className="flex-1" />
         </div>

@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
+import type { ComponentProps } from 'react';
 import { cn } from '../utils/cn.ts';
 
 const buttonVariants = cva(
@@ -39,7 +39,7 @@ const buttonVariants = cva(
     },
 );
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
+type ButtonProps = ComponentProps<'button'> &
     VariantProps<typeof buttonVariants>;
 
 export const Button = ({

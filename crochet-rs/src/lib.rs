@@ -66,7 +66,7 @@ fn on_set_pattern_string(
     }
 }
 
-#[wasm_bindgen::prelude::wasm_bindgen]
+#[wasm_bindgen]
 pub fn run_bevy(canvas_selector: String) {
     App::new()
         .add_plugins((

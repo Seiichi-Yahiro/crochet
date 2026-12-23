@@ -8,7 +8,7 @@ use super::*;
 use chumsky::input::Stream;
 
 fn parse(input: &str) -> Result<Instruction, Vec<Rich<'_, Token, SimpleSpan, ParseError>>> {
-    let tokens = Token::lex(input);
+    let (tokens, _) = Token::lex(input);
     let eoi = SimpleSpan::from(input.len()..input.len());
     let stream = Stream::from_iter(tokens.into_iter()).map(eoi, |it| it);
 

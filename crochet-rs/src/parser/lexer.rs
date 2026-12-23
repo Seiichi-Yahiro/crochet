@@ -1,3 +1,4 @@
+use chumsky::error::RichReason;
 use chumsky::prelude::*;
 use std::fmt::Display;
 use std::num::IntErrorKind;
@@ -211,11 +212,23 @@ fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, Extra
 }
 
 impl Token {
-    pub fn lex(input: &str) -> Vec<(Token, SimpleSpan)> {
-        lexer()
-            .parse(input)
-            .into_output()
-            .unwrap_or_else(Vec::default)
+    pub fn lex(input: &str) -> (Vec<(Token, SimpleSpan)>, Vec<(TokenError, SimpleSpan)>) {
+        let (output, errors) = lexer().parse(input).into_output_errors();
+
+        let errors = errors
+            .into_iter()
+            .map(|err| {
+                (
+                    match err.reason() {
+                        RichReason::Custom(error) => error.clone(),
+                        _ => TokenError::Unknown,
+                    },
+                    err.span().clone(),
+                )
+            })
+            .collect();
+
+        (output.unwrap_or_else(Vec::new), errors)
     }
 }
 
