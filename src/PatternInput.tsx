@@ -2,10 +2,11 @@ import ReactCodeMirror, { basicSetup } from '@uiw/react-codemirror';
 import { send_to_bevy } from 'crochet-rs';
 import { useState } from 'react';
 import { crochetLang } from './codemirror/crochetlang.ts';
+import { darkScrollbarTheme } from './codemirror/scrollbar.ts';
 import { Button } from './components/Button.tsx';
 import { cn } from './utils/cn.ts';
 
-const extensions = [basicSetup(), crochetLang()];
+const extensions = [basicSetup(), darkScrollbarTheme, crochetLang()];
 
 type PatternInputProps = {
     className?: string;
@@ -27,7 +28,7 @@ export const PatternInput = ({ className }: PatternInputProps) => {
                 </Button>
             </div>
             <ReactCodeMirror
-                className="size-full"
+                className="min-h-0 flex-1"
                 height="100%"
                 theme="dark"
                 value={text}
