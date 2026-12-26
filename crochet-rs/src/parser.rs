@@ -3,8 +3,10 @@ use chumsky::extra;
 use chumsky::prelude::SimpleSpan;
 use std::fmt::Display;
 
+mod ast;
 mod chumsky_ext;
 mod code_mirror;
+mod cst;
 pub mod instruction;
 mod lexer;
 mod terminal;
