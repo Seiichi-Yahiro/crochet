@@ -1,12 +1,14 @@
 use chumsky::Parser as ChumskyParser;
+use chumsky::container::Seq;
 use chumsky::prelude::*;
 use chumsky::text::{inline_whitespace, newline};
 use cstree::build::Checkpoint;
 use cstree::prelude::GreenNodeBuilder;
 use cstree::syntax::ResolvedNode;
+use std::collections::HashSet;
 use std::ops::Range;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, cstree::Syntax)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, cstree::Syntax)]
 #[repr(u32)]
 pub enum CrochetToken {
     // Keywords
@@ -64,19 +66,22 @@ pub enum CrochetToken {
 
     Instruction,
     InstructionGroup,
-    InstructionList,
+
+    List,
+    Parenthesized,
+
+    StitchLiteral,
+    IntegerLiteral,
 
     RepeatPrefix,
     RepeatSuffix,
 
-    StitchKind, // TODO maybe StitchInstruction
+    StitchInstruction,
 
-    SpecifiedIncreaseInstruction,
-    UnspecifiedIncreaseInstruction,
+    IncreaseInstruction,
     StitchIntoInstruction,
 
-    SpecifiedDecreaseInstruction,
-    UnspecifiedDecreaseInstruction,
+    DecreaseInstruction,
     StitchTogetherInstruction,
 
     MagicRingInstruction,
@@ -179,6 +184,23 @@ impl CrochetToken {
     }
 }
 
+trait TokenSet {
+    fn new_union(&self, tokens: &[CrochetToken]) -> Self
+    where
+        Self: Sized;
+}
+
+impl TokenSet for HashSet<CrochetToken> {
+    fn new_union(&self, tokens: &[CrochetToken]) -> Self
+    where
+        Self: Sized,
+    {
+        let mut set = self.clone();
+        set.extend(tokens.into_iter());
+        set
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone)]
 struct ParseError {
     expected: Vec<CrochetToken>,
@@ -215,113 +237,157 @@ impl<'src> Parser<'src> {
         }
     }
 
-    fn eat_trivia(&mut self) {
-        while let Some((kind, span)) = self.tokens.get(self.pos) {
-            if !kind.is_trivia() {
-                break;
-            }
-
-            self.builder.token(*kind, &self.src[span.clone()]);
-
-            self.pos += 1;
-        }
-    }
-
-    fn peek(&self, n: usize) -> CrochetToken {
+    fn peek(&self) -> CrochetToken {
         self.tokens
-            .get(self.pos..)
-            .and_then(|slice| {
-                slice
-                    .iter()
-                    .filter(|(kind, _)| !kind.is_trivia())
-                    .nth(n)
-                    .map(|(kind, _)| *kind)
-            })
+            .get(self.pos)
+            .map(|(token, _)| *token)
             .unwrap_or(CrochetToken::EOF)
     }
 
-    fn advance(&mut self) {
-        if let Some((kind, span)) = self.tokens.get(self.pos) {
-            self.builder.token(*kind, &self.src[span.clone()]);
-            self.pos += 1;
-            self.eat_trivia();
-        }
-    }
-
-    fn at(&self, kind: CrochetToken) -> bool {
-        self.peek(0) == kind
-    }
-
-    fn at_any(&self, kinds: &[CrochetToken]) -> bool {
-        kinds.iter().any(|kind| self.at(*kind))
-    }
-
-    fn eat(&mut self, kind: CrochetToken) -> bool {
-        if self.at(kind) {
-            self.advance();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn eat_any(&mut self, kinds: &[CrochetToken]) -> bool {
-        if self.at_any(kinds) {
-            self.advance();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn current_span(&self) -> Range<usize> {
+    fn peek_span(&self) -> Range<usize> {
         self.tokens
             .get(self.pos)
             .map(|(_, span)| span.clone())
-            .unwrap_or(self.src.len()..self.src.len())
+            .unwrap_or_else(|| self.src.len()..self.src.len())
     }
 
-    fn expect(&mut self, kind: CrochetToken) {
-        if !self.eat(kind) {
-            self.expected(&[kind])
+    fn get_text(&self, span: Range<usize>) -> &'src str {
+        &self.src[span]
+    }
+
+    fn advance(&mut self) -> Option<(CrochetToken, Range<usize>)> {
+        let pair = self.tokens.get(self.pos).cloned();
+
+        if pair.is_some() {
+            self.pos += 1;
+        }
+
+        pair
+    }
+
+    fn at(&self, token: CrochetToken) -> bool {
+        self.peek() == token
+    }
+
+    fn at_one_of(&self, tokens: &[CrochetToken]) -> bool {
+        tokens.iter().any(|token| self.at(*token))
+    }
+
+    fn eat_trivia(&mut self) {
+        while let Some((token, span)) = self.tokens.get(self.pos)
+            && token.is_trivia()
+        {
+            self.builder.token(*token, self.get_text(span.clone()));
+            self.pos += 1;
         }
     }
 
-    fn expect_one_of(&mut self, kinds: &[CrochetToken]) {
-        if !self.eat_any(kinds) {
-            self.expected(kinds);
+    fn eat_next(&mut self) -> bool {
+        if let Some((token, span)) = self.advance() {
+            self.in_error = false;
+            self.builder.token(token, self.get_text(span));
+            self.eat_trivia();
+            true
+        } else {
+            false
         }
     }
 
-    fn expected(&mut self, kinds: &[CrochetToken]) {
-        self.in_error = true;
+    fn eat(&mut self, token: CrochetToken) -> bool {
+        if self.at(token) {
+            self.eat_next();
+            true
+        } else {
+            false
+        }
+    }
 
-        self.errors.push(ParseError {
-            expected: kinds.to_vec(),
-            span: self.current_span(),
+    fn eat_one_of(&mut self, tokens: &[CrochetToken]) -> bool {
+        if self.at_one_of(tokens) {
+            self.eat_next();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, token: CrochetToken, mut recovery_points: HashSet<CrochetToken>) {
+        if self.eat(token) {
+            return;
+        }
+
+        recovery_points.insert(token);
+        self.recover_until(recovery_points, &[token]);
+
+        self.eat(token);
+    }
+
+    fn expect_one_of(
+        &mut self,
+        tokens: &[CrochetToken],
+        mut recovery_points: HashSet<CrochetToken>,
+    ) {
+        if self.eat_one_of(tokens) {
+            return;
+        }
+
+        recovery_points.extend(tokens);
+        self.recover_until(recovery_points, tokens);
+
+        self.eat_one_of(tokens);
+    }
+
+    fn expected(&mut self, tokens: &[CrochetToken], recovery_points: HashSet<CrochetToken>) {
+        self.recover_until(recovery_points, tokens);
+    }
+
+    fn recover_until(&mut self, recovery_points: HashSet<CrochetToken>, expected: &[CrochetToken]) {
+        let mut consumed = Vec::new();
+
+        while !recovery_points.contains_elem(&self.peek()) {
+            if let Some(token_and_span) = self.advance() {
+                consumed.push(token_and_span);
+            } else {
+                break;
+            }
+        }
+
+        if consumed.is_empty() {
+            if !self.in_error {
+                self.in_error = true;
+
+                self.errors.push(ParseError {
+                    expected: expected.to_vec(),
+                    span: self.peek_span(),
+                })
+            }
+
+            return;
+        }
+
+        let error_span = consumed.first().unwrap().1.start..consumed.last().unwrap().1.end;
+
+        self.with(CrochetToken::Error, |this| {
+            for (token, span) in consumed {
+                this.builder.token(token, this.get_text(span));
+            }
         });
+
+        if !self.in_error {
+            self.in_error = true;
+
+            self.errors.push(ParseError {
+                expected: expected.to_vec(),
+                span: error_span,
+            })
+        }
     }
 
-    fn recover_until(&mut self, anchors: &[CrochetToken]) {
-        // TODO what if nothing was added?
-        self.builder.start_node(CrochetToken::Error);
-
-        loop {
-            let next = self.peek(0);
-
-            if next == CrochetToken::EOF {
-                break;
-            }
-
-            if anchors.contains(&next) {
-                self.in_error = false;
-                break;
-            }
-
-            self.advance();
-        }
-
+    fn with<T>(&mut self, node: CrochetToken, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.builder.start_node(node);
+        let result = f(self);
         self.builder.finish_node();
+        result
     }
 
     fn finish(self) -> ParseResult {
@@ -336,102 +402,162 @@ impl<'src> Parser<'src> {
     }
 
     fn parse(&mut self) {
-        self.builder.start_node(CrochetToken::Root);
-
-        self.eat_trivia();
-        self.parse_pattern();
-
-        self.builder.finish_node();
+        self.with(CrochetToken::Root, |this| {
+            this.eat_trivia();
+            this.parse_pattern(HashSet::from([CrochetToken::EOF]));
+            this.expect(CrochetToken::EOF, HashSet::new());
+        });
     }
 
-    fn parse_pattern(&mut self) {
-        self.builder.start_node(CrochetToken::Pattern);
+    fn parse_pattern(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::Pattern, |this| {
+            while !this.at(CrochetToken::EOF) {
+                if this.eat(CrochetToken::Newline) {
+                    continue;
+                }
 
-        while !self.at(CrochetToken::EOF) {
-            if self.eat(CrochetToken::Newline) {
-                continue;
+                this.parse_pattern_row(recovery_points.clone());
             }
-
-            self.parse_pattern_row();
-        }
-
-        self.builder.finish_node();
+        });
     }
 
-    fn parse_pattern_row(&mut self) {
-        self.builder.start_node(CrochetToken::PatternRow);
+    fn parse_pattern_row(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::PatternRow, |this| {
+            this.parse_instruction_list(recovery_points.new_union(&[CrochetToken::Newline]));
 
-        self.parse_instruction_list();
-
-        // TODO
-        /* loop {
-            self.parse_instruction();
-
-            if self.in_error {
-                self.recover_until(&[CrochetToken::Comma, CrochetToken::Newline]);
+            if !this.at(CrochetToken::EOF) {
+                this.expect(CrochetToken::Newline, recovery_points);
             }
-
-            if !self.eat(CrochetToken::Comma) {
-                break;
-            }
-        }*/
-
-        if !self.at(CrochetToken::EOF) {
-            self.expect(CrochetToken::Newline);
-
-            if self.in_error {
-                self.recover_until(&[CrochetToken::Newline]);
-            }
-        }
-
-        self.builder.finish_node();
+        });
     }
 
-    fn parse_instruction(&mut self) {
-        // TODO
-        /*if self.peek(0).is_none() {
-            return;
-        };*/
+    fn parse_integer_literal(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::IntegerLiteral, |this| {
+            this.expect(CrochetToken::Integer, recovery_points);
+        });
+    }
 
-        let checkpoint = self.builder.checkpoint();
+    fn parse_repeat_prefix(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::RepeatPrefix, |this| {
+            this.parse_integer_literal(recovery_points.new_union(&[CrochetToken::Star]));
+            this.eat(CrochetToken::Star);
+        });
+    }
 
-        if self.at(CrochetToken::Integer) {
-            self.builder.start_node(CrochetToken::RepeatPrefix);
-            self.advance();
-            self.eat(CrochetToken::Star);
-            self.builder.finish_node();
-        }
+    fn parse_repeat_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::RepeatSuffix, |this| {
+            this.expect(
+                CrochetToken::Star,
+                recovery_points.new_union(&[CrochetToken::Integer]),
+            );
+            this.expect(CrochetToken::Integer, recovery_points);
+        })
+    }
 
-        if self.at(CrochetToken::LeftParen) {
-            self.parse_instruction_group(checkpoint);
-            return;
-        }
+    fn parse_instruction(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::Instruction, |this| {
+            let checkpoint = this.builder.checkpoint();
 
-        self.builder
-            .start_node_at(checkpoint, CrochetToken::Instruction);
-
-        match self.peek(0) {
-            CrochetToken::Sk
-            | CrochetToken::Ch
-            | CrochetToken::SlSt
-            | CrochetToken::Sl
-            | CrochetToken::Ss
-            | CrochetToken::Sc
-            | CrochetToken::Hdc
-            | CrochetToken::Dc
-            | CrochetToken::Tr
-            | CrochetToken::Dtr => {
-                self.parse_stitch();
+            if this.at(CrochetToken::Integer) {
+                this.parse_repeat_prefix(recovery_points.clone());
             }
-            CrochetToken::Inc | CrochetToken::Increase => {
-                self.parse_unspecified_increase();
+
+            match this.peek() {
+                CrochetToken::LeftParen => {
+                    this.parse_instruction_group(checkpoint, recovery_points);
+                }
+                CrochetToken::Sk
+                | CrochetToken::Ch
+                | CrochetToken::SlSt
+                | CrochetToken::Sl
+                | CrochetToken::Ss
+                | CrochetToken::Sc
+                | CrochetToken::Hdc
+                | CrochetToken::Dc
+                | CrochetToken::Tr
+                | CrochetToken::Dtr => {
+                    this.parse_stitch(checkpoint, recovery_points);
+                }
+                CrochetToken::Inc | CrochetToken::Increase => {
+                    this.parse_unspecified_increase(checkpoint, recovery_points);
+                }
+                CrochetToken::Dec | CrochetToken::Decrease => {
+                    this.parse_unspecified_decrease(checkpoint, recovery_points);
+                }
+                _ => {
+                    // Keep in sync with branches above
+                    this.expected(
+                        &[
+                            CrochetToken::LeftParen,
+                            CrochetToken::Sk,
+                            CrochetToken::Ch,
+                            CrochetToken::SlSt,
+                            CrochetToken::Sl,
+                            CrochetToken::Ss,
+                            CrochetToken::Sc,
+                            CrochetToken::Hdc,
+                            CrochetToken::Dc,
+                            CrochetToken::Tr,
+                            CrochetToken::Dtr,
+                            CrochetToken::Inc,
+                            CrochetToken::Increase,
+                            CrochetToken::Dec,
+                            CrochetToken::Decrease,
+                        ],
+                        recovery_points,
+                    );
+                }
             }
-            CrochetToken::Dec | CrochetToken::Decrease => {
-                self.parse_unspecified_decrease();
+        });
+    }
+
+    fn parse_instruction_group(
+        &mut self,
+        checkpoint: Checkpoint,
+        recovery_points: HashSet<CrochetToken>,
+    ) {
+        self.with(CrochetToken::Parenthesized, |this| {
+            this.expect(CrochetToken::LeftParen, recovery_points.clone());
+            this.parse_instruction_list(recovery_points.new_union(&[CrochetToken::RightParen]));
+            this.expect(CrochetToken::RightParen, recovery_points.clone());
+        });
+
+        match self.peek() {
+            CrochetToken::Star => {
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::InstructionGroup);
+
+                self.parse_repeat_suffix(recovery_points);
+
+                self.builder.finish_node();
+            }
+            CrochetToken::In | CrochetToken::Into => {
+                self.parse_into_suffix(checkpoint, recovery_points);
             }
             _ => {
-                // Keep in sync with branches above
-                self.expected(&[
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::InstructionGroup);
+                self.builder.finish_node();
+            }
+        }
+    }
+
+    fn parse_instruction_list(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::List, |this| {
+            loop {
+                this.parse_instruction(recovery_points.new_union(&[CrochetToken::Comma]));
+
+                if !this.eat(CrochetToken::Comma) {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn parse_stitch_literal(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.with(CrochetToken::StitchLiteral, |this| {
+            this.expect_one_of(
+                &[
                     CrochetToken::Sk,
                     CrochetToken::Ch,
                     CrochetToken::SlSt,
@@ -442,181 +568,235 @@ impl<'src> Parser<'src> {
                     CrochetToken::Dc,
                     CrochetToken::Tr,
                     CrochetToken::Dtr,
-                    CrochetToken::Inc,
-                    CrochetToken::Increase,
-                    CrochetToken::Dec,
-                    CrochetToken::Decrease,
-                ]);
-            }
-        }
-
-        self.builder.finish_node();
+                ],
+                recovery_points,
+            );
+        });
     }
 
-    fn parse_instruction_group(&mut self, checkpoint: Checkpoint) {
-        self.expect(CrochetToken::LeftParen);
-        self.parse_instruction_list();
-        self.expect(CrochetToken::RightParen);
+    fn parse_stitch(&mut self, checkpoint: Checkpoint, recovery_points: HashSet<CrochetToken>) {
+        self.parse_stitch_literal(recovery_points.clone());
 
-        match self.peek(0) {
-            CrochetToken::Star => {
-                self.builder
-                    .start_node_at(checkpoint, CrochetToken::InstructionGroup);
-
-                self.builder.start_node(CrochetToken::RepeatSuffix);
-                self.advance();
-                self.expect(CrochetToken::Integer);
-                self.builder.finish_node();
-
-                self.builder.finish_node();
-            }
-            CrochetToken::In | CrochetToken::Into => {
-                self.parse_into_suffix(checkpoint);
-            }
-            _ => {
-                self.builder
-                    .start_node_at(checkpoint, CrochetToken::InstructionGroup);
-                self.builder.finish_node();
-            }
-        }
-    }
-
-    fn parse_instruction_list(&mut self) {
-        self.builder.start_node(CrochetToken::InstructionList);
-
-        while !self.at_any(&[CrochetToken::RightParen, CrochetToken::EOF]) {
-            self.parse_instruction();
-
-            // TODO recover
-
-            if !self.eat(CrochetToken::Comma) {
-                break;
-            }
-        }
-
-        self.builder.finish_node();
-    }
-
-    fn parse_stitch_kind(&mut self) {
-        self.builder.start_node(CrochetToken::StitchKind);
-        self.advance(); // parse stitch
-        self.builder.finish_node();
-    }
-
-    fn parse_stitch(&mut self) {
-        let checkpoint = self.builder.checkpoint();
-
-        self.parse_stitch_kind();
-
-        match self.peek(0) {
+        match self.peek() {
             CrochetToken::Integer => {
-                self.parse_stitch_together(checkpoint);
+                self.parse_stitch_together_suffix(recovery_points);
+
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::StitchTogetherInstruction);
+                self.builder.finish_node();
             }
             CrochetToken::Hyphen => {
-                self.parse_specified_increase_or_decrease(checkpoint);
+                self.parse_specified_increase_or_decrease(checkpoint, recovery_points);
             }
             CrochetToken::In | CrochetToken::Into => {
-                self.parse_into_suffix(checkpoint);
+                self.parse_into_suffix(checkpoint, recovery_points);
             }
             _ => {
-                // OK
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::StitchInstruction);
+                self.builder.finish_node();
             }
         }
     }
 
-    fn parse_stitch_together(&mut self, checkpoint: Checkpoint) {
-        self.builder
-            .start_node_at(checkpoint, CrochetToken::StitchTogetherInstruction);
+    fn parse_stitch_together_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.parse_integer_literal(
+            recovery_points.new_union(&[CrochetToken::Tog, CrochetToken::Together]),
+        );
 
-        self.advance(); // integer
-        self.expect_one_of(&[CrochetToken::Tog, CrochetToken::Together]);
-
-        self.builder.finish_node();
+        self.expect_one_of(
+            &[CrochetToken::Tog, CrochetToken::Together],
+            recovery_points,
+        );
     }
 
-    fn parse_specified_increase_or_decrease(&mut self, checkpoint: Checkpoint) {
-        self.advance(); // hyphen
+    fn parse_specified_increase_or_decrease(
+        &mut self,
+        checkpoint: Checkpoint,
+        recovery_points: HashSet<CrochetToken>,
+    ) {
+        self.expect(
+            CrochetToken::Hyphen,
+            recovery_points.new_union(&[
+                CrochetToken::Inc,
+                CrochetToken::Increase,
+                CrochetToken::Dec,
+                CrochetToken::Decrease,
+            ]),
+        );
 
-        match self.peek(0) {
+        match self.peek() {
             CrochetToken::Inc | CrochetToken::Increase => {
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::SpecifiedIncreaseInstruction);
-                self.advance();
+                    .start_node_at(checkpoint, CrochetToken::IncreaseInstruction);
+                self.eat_next();
                 self.builder.finish_node();
             }
             CrochetToken::Dec | CrochetToken::Decrease => {
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::SpecifiedDecreaseInstruction);
-                self.advance();
-                self.parse_decrease_suffix();
+                    .start_node_at(checkpoint, CrochetToken::DecreaseInstruction);
+
+                self.eat_next();
+                if self.at(CrochetToken::Over) {
+                    self.parse_decrease_suffix(recovery_points);
+                }
+
                 self.builder.finish_node();
             }
             _ => {
                 // Keep in sync with branches above
-                self.expected(&[
-                    CrochetToken::Inc,
-                    CrochetToken::Increase,
-                    CrochetToken::Dec,
-                    CrochetToken::Decrease,
-                ]);
+                self.expected(
+                    &[
+                        CrochetToken::Inc,
+                        CrochetToken::Increase,
+                        CrochetToken::Dec,
+                        CrochetToken::Decrease,
+                    ],
+                    recovery_points,
+                );
             }
         }
     }
 
-    fn parse_unspecified_increase(&mut self) {
+    fn parse_unspecified_increase(
+        &mut self,
+        checkpoint: Checkpoint,
+        recovery_points: HashSet<CrochetToken>,
+    ) {
         self.builder
-            .start_node(CrochetToken::UnspecifiedIncreaseInstruction);
-        self.advance();
+            .start_node_at(checkpoint, CrochetToken::IncreaseInstruction);
+
+        self.expect_one_of(
+            &[CrochetToken::Inc, CrochetToken::Increase],
+            recovery_points,
+        );
+
         self.builder.finish_node();
     }
 
-    fn parse_unspecified_decrease(&mut self) {
+    fn parse_unspecified_decrease(
+        &mut self,
+        checkpoint: Checkpoint,
+        recovery_points: HashSet<CrochetToken>,
+    ) {
         self.builder
-            .start_node(CrochetToken::UnspecifiedDecreaseInstruction);
-        self.advance();
-        self.parse_decrease_suffix();
-        self.builder.finish_node();
-    }
+            .start_node_at(checkpoint, CrochetToken::DecreaseInstruction);
 
-    fn parse_decrease_suffix(&mut self) {
-        if !self.eat(CrochetToken::Over) {
-            return;
+        self.expect_one_of(
+            &[CrochetToken::Dec, CrochetToken::Decrease],
+            recovery_points.new_union(&[CrochetToken::Over]),
+        );
+
+        if self.at(CrochetToken::Over) {
+            self.parse_decrease_suffix(recovery_points);
         }
+
+        self.builder.finish_node();
+    }
+
+    fn parse_decrease_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
+        self.expect(
+            CrochetToken::Over,
+            recovery_points.new_union(&[
+                CrochetToken::Next,
+                CrochetToken::Integer,
+                CrochetToken::Sts,
+                CrochetToken::Stitches,
+            ]),
+        );
 
         self.eat(CrochetToken::Next);
-        self.expect(CrochetToken::Integer);
-        self.expect_one_of(&[CrochetToken::Sts, CrochetToken::Stitches]);
+
+        self.expect(
+            CrochetToken::Integer,
+            recovery_points.new_union(&[CrochetToken::Sts, CrochetToken::Stitches]),
+        );
+
+        self.expect_one_of(
+            &[CrochetToken::Sts, CrochetToken::Stitches],
+            recovery_points,
+        );
     }
 
-    fn parse_into_suffix(&mut self, checkpoint: Checkpoint) {
-        self.expect_one_of(&[CrochetToken::In, CrochetToken::Into]);
+    fn parse_into_suffix(
+        &mut self,
+        checkpoint: Checkpoint,
+        recovery_points: HashSet<CrochetToken>,
+    ) {
+        self.expect_one_of(
+            &[CrochetToken::In, CrochetToken::Into],
+            recovery_points.new_union(&[
+                CrochetToken::Next,
+                CrochetToken::A,
+                CrochetToken::Mr,
+                CrochetToken::Mc,
+                CrochetToken::Magic,
+            ]),
+        );
 
-        if self.eat(CrochetToken::Next) {
-            self.builder
-                .start_node_at(checkpoint, CrochetToken::StitchIntoInstruction);
-            self.expect_one_of(&[CrochetToken::St, CrochetToken::Stitch]);
-        } else {
-            self.builder
-                .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
-            self.parse_magic_ring_suffix();
+        match self.peek() {
+            CrochetToken::Next => {
+                self.eat_next();
+                self.expect_one_of(&[CrochetToken::St, CrochetToken::Stitch], recovery_points);
+
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::StitchIntoInstruction);
+                self.builder.finish_node();
+            }
+            CrochetToken::A => {
+                self.eat_next();
+
+                match self.peek() {
+                    CrochetToken::Mr | CrochetToken::Mc => {
+                        self.eat_next();
+                    }
+                    CrochetToken::Magic => {
+                        self.eat_next();
+                        self.expect_one_of(
+                            &[CrochetToken::Ring, CrochetToken::Circle],
+                            recovery_points,
+                        );
+                    }
+                    _ => {
+                        self.expected(
+                            &[CrochetToken::Mr, CrochetToken::Mc, CrochetToken::Magic],
+                            recovery_points,
+                        );
+                    }
+                }
+
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
+                self.builder.finish_node();
+            }
+            CrochetToken::Mr | CrochetToken::Mc => {
+                self.eat_next();
+
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
+                self.builder.finish_node();
+            }
+            CrochetToken::Magic => {
+                self.eat_next();
+                self.expect_one_of(&[CrochetToken::Ring, CrochetToken::Circle], recovery_points);
+
+                self.builder
+                    .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
+                self.builder.finish_node();
+            }
+            _ => {
+                self.expected(
+                    &[
+                        CrochetToken::Next,
+                        CrochetToken::A,
+                        CrochetToken::Mr,
+                        CrochetToken::Mc,
+                        CrochetToken::Magic,
+                    ],
+                    recovery_points,
+                );
+            }
         }
-
-        self.builder.finish_node();
-    }
-
-    fn parse_magic_ring_suffix(&mut self) {
-        self.eat(CrochetToken::A);
-
-        if self.eat_any(&[CrochetToken::Mr, CrochetToken::Mc]) {
-            return;
-        }
-
-        if self.eat(CrochetToken::Magic) {
-            self.expect_one_of(&[CrochetToken::Ring, CrochetToken::Circle]);
-            return;
-        }
-
-        self.expected(&[CrochetToken::Mr, CrochetToken::Mc, CrochetToken::Magic]);
     }
 }
 
@@ -631,9 +811,18 @@ mod tests {
         parser.parse();
         let result = parser.finish();
 
-        assert_eq!(result.root.to_string(), input, "{:#?}", result.root);
-
-        assert_eq!(result.errors, [], "{:#?}", result.root);
+        assert_eq!(
+            result.root.to_string(),
+            input,
+            "Roundtrip failed\n{:#?}",
+            result.root
+        );
+        assert_eq!(
+            result.errors,
+            [],
+            "Should not have errors\n{:#?}",
+            result.root
+        );
 
         result
     }
@@ -720,5 +909,35 @@ mod tests {
         ";
 
         test_parse_with_roundtrip(input);
+    }
+
+    #[test]
+    fn it_has_parse_errors_for_all_instructions() {
+        let input = r"
+        6 sc mr
+        scc, 2 sc in st, dec over 2
+        ";
+
+        let mut parser = Parser::new(input);
+        parser.parse();
+        let result = parser.finish();
+
+        assert_eq!(
+            result.root.to_string(),
+            input,
+            "Roundtrip failed\n{:#?}",
+            result.root
+        );
+
+        assert_eq!(
+            result
+                .errors
+                .iter()
+                .map(|it| it.span.clone())
+                .collect::<Vec<_>>(),
+            [14..16, 25..28, 38..40, 52..53],
+            "{:#?}",
+            result.errors
+        );
     }
 }
