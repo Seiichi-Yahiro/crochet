@@ -214,7 +214,6 @@ struct Parser<'src> {
     tokens: Vec<(CrochetToken, Range<usize>)>,
     builder: GreenNodeBuilder<'static, 'static, CrochetToken>,
     errors: Vec<ParseError>,
-    in_error: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -233,7 +232,6 @@ impl<'src> Parser<'src> {
             tokens,
             builder: GreenNodeBuilder::new(),
             errors: Vec::new(),
-            in_error: false,
         }
     }
 
@@ -284,7 +282,6 @@ impl<'src> Parser<'src> {
 
     fn eat_next(&mut self) -> bool {
         if let Some((token, span)) = self.advance() {
-            self.in_error = false;
             self.builder.token(token, self.get_text(span));
             self.eat_trivia();
             true
@@ -353,14 +350,10 @@ impl<'src> Parser<'src> {
         }
 
         if consumed.is_empty() {
-            if !self.in_error {
-                self.in_error = true;
-
-                self.errors.push(ParseError {
-                    expected: expected.to_vec(),
-                    span: self.peek_span(),
-                })
-            }
+            self.errors.push(ParseError {
+                expected: expected.to_vec(),
+                span: self.peek_span(),
+            });
 
             return;
         }
@@ -373,14 +366,10 @@ impl<'src> Parser<'src> {
             }
         });
 
-        if !self.in_error {
-            self.in_error = true;
-
-            self.errors.push(ParseError {
-                expected: expected.to_vec(),
-                span: error_span,
-            })
-        }
+        self.errors.push(ParseError {
+            expected: expected.to_vec(),
+            span: error_span,
+        });
     }
 
     fn with<T>(&mut self, node: CrochetToken, f: impl FnOnce(&mut Self) -> T) -> T {
