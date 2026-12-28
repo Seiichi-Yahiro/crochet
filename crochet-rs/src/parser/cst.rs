@@ -1,205 +1,10 @@
-use ast_node::GenerateAst;
-use chumsky::Parser as ChumskyParser;
-use chumsky::container::Seq;
-use chumsky::prelude::*;
-use chumsky::text::{inline_whitespace, newline};
+use crate::parser::lexer::lex;
+use crate::parser::tokens::CrochetToken;
 use cstree::build::Checkpoint;
 use cstree::prelude::GreenNodeBuilder;
 use cstree::syntax::ResolvedNode;
 use std::collections::HashSet;
 use std::ops::Range;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, cstree::Syntax, GenerateAst)]
-#[ast_enum(Instruction = [Increase, Decrease])]
-#[repr(u32)]
-pub enum CrochetToken {
-    // Keywords
-    Sk,
-    Ch,
-    Ss,
-    Sl,
-    SlSt,
-    Sc,
-    Hdc,
-    Dc,
-    Tr,
-    Dtr,
-    Mr,
-    Mc,
-    Magic,
-    Ring,
-    Circle,
-    A,
-    Inc,
-    Increase,
-    Dec,
-    Decrease,
-    Tog,
-    Together,
-    Over,
-    Next,
-    Stitches,
-    Stitch,
-    Sts,
-    St,
-    Into,
-    In,
-
-    // Symbols
-    Comma,
-    Hyphen,
-    Star,
-    LeftParen,
-    RightParen,
-
-    // Other
-    Integer,
-    Whitespace,
-    Newline,
-    EOF,
-    Unknown,
-    Error,
-
-    // Nodes
-    #[ast_node]
-    Root,
-
-    #[ast_node]
-    Pattern,
-    #[ast_node]
-    PatternRow,
-
-    #[ast_node(enum = Instruction)]
-    InstructionGroup,
-
-    #[ast_node]
-    List,
-    #[ast_node]
-    Parenthesized,
-
-    #[ast_node]
-    StitchLiteral,
-    #[ast_node]
-    IntegerLiteral,
-
-    #[ast_node]
-    RepeatPrefix,
-    #[ast_node]
-    RepeatSuffix,
-
-    #[ast_node(enum = Instruction)]
-    StitchInstruction,
-
-    #[ast_node(enum = Increase)]
-    IncreaseInstruction,
-    #[ast_node(enum = Increase)]
-    StitchIntoInstruction,
-
-    #[ast_node(enum = Decrease)]
-    DecreaseInstruction,
-    #[ast_node(enum = Decrease)]
-    StitchTogetherInstruction,
-
-    #[ast_node(enum = Instruction)]
-    MagicRingInstruction,
-}
-
-impl CrochetToken {
-    fn is_trivia(self) -> bool {
-        match self {
-            CrochetToken::Whitespace => true,
-            _ => false,
-        }
-    }
-
-    fn lexer<'src>() -> impl ChumskyParser<'src, &'src str, Vec<(CrochetToken, Range<usize>)>> {
-        let alpha1 = any()
-            .filter(|ch: &char| ch.is_alphabetic())
-            .repeated()
-            .at_least(1)
-            .to_slice();
-
-        let keyword = alpha1.map(|s: &str| match s.to_lowercase().as_str() {
-            "sk" => CrochetToken::Sk,
-            "ch" => CrochetToken::Ch,
-            "ss" => CrochetToken::Ss,
-            "sl" => CrochetToken::Sl,
-            "slst" => CrochetToken::SlSt,
-            "sc" => CrochetToken::Sc,
-            "hdc" => CrochetToken::Hdc,
-            "dc" => CrochetToken::Dc,
-            "tr" => CrochetToken::Tr,
-            "dtr" => CrochetToken::Dtr,
-            "mr" => CrochetToken::Mr,
-            "mc" => CrochetToken::Mc,
-            "magic" => CrochetToken::Magic,
-            "ring" => CrochetToken::Ring,
-            "circle" => CrochetToken::Circle,
-            "a" => CrochetToken::A,
-            "increase" => CrochetToken::Increase,
-            "inc" => CrochetToken::Inc,
-            "decrease" => CrochetToken::Decrease,
-            "dec" => CrochetToken::Dec,
-            "together" => CrochetToken::Together,
-            "tog" => CrochetToken::Tog,
-            "over" => CrochetToken::Over,
-            "next" => CrochetToken::Next,
-            "stitches" => CrochetToken::Stitches,
-            "stitch" => CrochetToken::Stitch,
-            "sts" => CrochetToken::Sts,
-            "st" => CrochetToken::St,
-            "into" => CrochetToken::Into,
-            "in" => CrochetToken::In,
-            _ => CrochetToken::Unknown,
-        });
-
-        let symbol = any()
-            .filter(char::is_ascii_punctuation)
-            .to_slice()
-            .map(|s| match s {
-                "," => CrochetToken::Comma,
-                "-" => CrochetToken::Hyphen,
-                "*" => CrochetToken::Star,
-                "(" => CrochetToken::LeftParen,
-                ")" => CrochetToken::RightParen,
-                _ => CrochetToken::Unknown,
-            });
-
-        let integer = text::digits(10).to_slice().to(CrochetToken::Integer);
-
-        let token = choice((
-            integer,
-            symbol,
-            keyword,
-            inline_whitespace().at_least(1).to(CrochetToken::Whitespace),
-            newline().to(CrochetToken::Newline),
-            any().to(CrochetToken::Unknown),
-        ))
-        .map_with(|token, extra| {
-            let span: SimpleSpan = extra.span();
-            (token, span.into_range())
-        });
-
-        token
-            .repeated()
-            .collect::<Vec<_>>()
-            .then(end().map_with(|_, extra| {
-                let span: SimpleSpan = extra.span();
-                (CrochetToken::EOF, span.into_range())
-            }))
-            .map(|(mut tokens, eof)| {
-                tokens.push(eof);
-                tokens
-            })
-    }
-
-    pub fn lex(input: &str) -> Vec<(CrochetToken, Range<usize>)> {
-        Self::lexer()
-            .parse(input)
-            .into_output()
-            .unwrap_or_else(Vec::new)
-    }
-}
 
 trait TokenSet: Sized {
     fn new_union(&self, tokens: &[CrochetToken]) -> Self;
@@ -236,7 +41,7 @@ pub struct ParseResult {
 
 impl<'src> Parser<'src> {
     pub fn new(input: &'src str) -> Self {
-        let tokens = CrochetToken::lex(input);
+        let tokens = lex(input);
 
         Self {
             src: input,
@@ -353,7 +158,7 @@ impl<'src> Parser<'src> {
     fn recover_until(&mut self, recovery_points: HashSet<CrochetToken>, expected: &[CrochetToken]) {
         let mut consumed = Vec::new();
 
-        while !recovery_points.contains_elem(&self.peek()) {
+        while !recovery_points.contains(&self.peek()) {
             if let Some(token_and_span) = self.advance() {
                 consumed.push(token_and_span);
             } else {

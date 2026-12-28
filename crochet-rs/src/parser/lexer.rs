@@ -1,276 +1,124 @@
-use chumsky::error::RichReason;
+use crate::parser::tokens::CrochetToken;
+use chumsky::Parser as ChumskyParser;
 use chumsky::prelude::*;
 use chumsky::text::{inline_whitespace, newline};
-use std::fmt::Display;
-use std::num::IntErrorKind;
+use std::ops::Range;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LexError {
-    IntegerOverflow(String),
-    UnknownKeyword(String),
-    UnknownSymbol(String),
-    Unknown,
-}
-
-impl Display for LexError {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
-        write!(f, "{:?}", self)
-    }
-}
-
-pub type LexExtra<'src> = extra::Err<Rich<'src, char, SimpleSpan, LexError>>;
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum Token {
-    // Keywords
-    Sk,
-    Ch,
-    Ss,
-    Sl,
-    SlSt,
-    Sc,
-    Hdc,
-    Dc,
-    Tr,
-    Dtr,
-    Mr,
-    Mc,
-    Magic,
-    Ring,
-    Circle,
-    A,
-    Inc,
-    Increase,
-    Dec,
-    Decrease,
-    Tog,
-    Together,
-    Over,
-    Next,
-    Stitches,
-    Stitch,
-    Sts,
-    St,
-    Into,
-    In,
-
-    // Symbols
-    Comma,
-    Hyphen,
-    Star,
-    LeftParen,
-    RightParen,
-
-    // Other
-    Integer(u32),
-    NewLine,
-    Error,
-}
-
-impl Display for Token {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let value = match self {
-            Token::Sk => "sk",
-            Token::Ch => "ch",
-            Token::Ss => "ss",
-            Token::Sl => "sl",
-            Token::SlSt => "slst",
-            Token::Sc => "sc",
-            Token::Hdc => "hdc",
-            Token::Dc => "dc",
-            Token::Tr => "tr",
-            Token::Dtr => "dtr",
-            Token::Mr => "mr",
-            Token::Mc => "mc",
-            Token::Magic => "magic",
-            Token::Ring => "ring",
-            Token::Circle => "circle",
-            Token::A => "a",
-            Token::Inc => "inc",
-            Token::Increase => "increase",
-            Token::Dec => "dec",
-            Token::Decrease => "decrease",
-            Token::Tog => "tog",
-            Token::Together => "together",
-            Token::Over => "over",
-            Token::Next => "next",
-            Token::Stitches => "stitches",
-            Token::Stitch => "stitch",
-            Token::Sts => "sts",
-            Token::St => "st",
-            Token::Into => "into",
-            Token::In => "in",
-            Token::Comma => ",",
-            Token::Hyphen => "-",
-            Token::Star => "*",
-            Token::LeftParen => "(",
-            Token::RightParen => ")",
-            Token::Integer(i) => &i.to_string(),
-            Token::NewLine => "\\n",
-            Token::Error => "error",
-        };
-
-        write!(f, "{}", value)
-    }
-}
-
-fn alpha1<'src>() -> impl Parser<'src, &'src str, &'src str, LexExtra<'src>> {
-    any()
+pub fn lexer<'src>() -> impl ChumskyParser<'src, &'src str, Vec<(CrochetToken, Range<usize>)>> {
+    let alpha1 = any()
         .filter(|ch: &char| ch.is_alphabetic())
         .repeated()
         .at_least(1)
-        .to_slice()
-}
+        .to_slice();
 
-fn keyword_parser<'src>() -> impl Parser<'src, &'src str, Token, LexExtra<'src>> {
-    alpha1().validate(|s, extra, emitter| match s.to_lowercase().as_str() {
-        "sk" => Token::Sk,
-        "ch" => Token::Ch,
-        "ss" => Token::Ss,
-        "sl" => Token::Sl,
-        "slst" => Token::SlSt,
-        "sc" => Token::Sc,
-        "hdc" => Token::Hdc,
-        "dc" => Token::Dc,
-        "tr" => Token::Tr,
-        "dtr" => Token::Dtr,
-        "mr" => Token::Mr,
-        "mc" => Token::Mc,
-        "magic" => Token::Magic,
-        "ring" => Token::Ring,
-        "circle" => Token::Circle,
-        "a" => Token::A,
-        "increase" => Token::Increase,
-        "inc" => Token::Inc,
-        "decrease" => Token::Decrease,
-        "dec" => Token::Dec,
-        "together" => Token::Together,
-        "tog" => Token::Tog,
-        "over" => Token::Over,
-        "next" => Token::Next,
-        "stitches" => Token::Stitches,
-        "stitch" => Token::Stitch,
-        "sts" => Token::Sts,
-        "st" => Token::St,
-        "into" => Token::Into,
-        "in" => Token::In,
-        _ => {
-            emitter.emit(Rich::custom(
-                extra.span(),
-                LexError::UnknownKeyword(s.to_string()),
-            ));
-            Token::Error
-        }
-    })
-}
+    let keyword = alpha1.map(|s: &str| match s.to_lowercase().as_str() {
+        "sk" => CrochetToken::Sk,
+        "ch" => CrochetToken::Ch,
+        "ss" => CrochetToken::Ss,
+        "sl" => CrochetToken::Sl,
+        "slst" => CrochetToken::SlSt,
+        "sc" => CrochetToken::Sc,
+        "hdc" => CrochetToken::Hdc,
+        "dc" => CrochetToken::Dc,
+        "tr" => CrochetToken::Tr,
+        "dtr" => CrochetToken::Dtr,
+        "mr" => CrochetToken::Mr,
+        "mc" => CrochetToken::Mc,
+        "magic" => CrochetToken::Magic,
+        "ring" => CrochetToken::Ring,
+        "circle" => CrochetToken::Circle,
+        "a" => CrochetToken::A,
+        "increase" => CrochetToken::Increase,
+        "inc" => CrochetToken::Inc,
+        "decrease" => CrochetToken::Decrease,
+        "dec" => CrochetToken::Dec,
+        "together" => CrochetToken::Together,
+        "tog" => CrochetToken::Tog,
+        "over" => CrochetToken::Over,
+        "next" => CrochetToken::Next,
+        "stitches" => CrochetToken::Stitches,
+        "stitch" => CrochetToken::Stitch,
+        "sts" => CrochetToken::Sts,
+        "st" => CrochetToken::St,
+        "into" => CrochetToken::Into,
+        "in" => CrochetToken::In,
+        _ => CrochetToken::Unknown,
+    });
 
-fn symbol_parser<'src>() -> impl Parser<'src, &'src str, Token, LexExtra<'src>> {
-    any()
+    let symbol = any()
         .filter(char::is_ascii_punctuation)
         .to_slice()
-        .validate(|s, extra, emitter| match s {
-            "," => Token::Comma,
-            "-" => Token::Hyphen,
-            "*" => Token::Star,
-            "(" => Token::LeftParen,
-            ")" => Token::RightParen,
-            _ => {
-                emitter.emit(Rich::custom(
-                    extra.span(),
-                    LexError::UnknownSymbol(s.to_string()),
-                ));
-                Token::Error
-            }
+        .map(|s| match s {
+            "," => CrochetToken::Comma,
+            "-" => CrochetToken::Hyphen,
+            "*" => CrochetToken::Star,
+            "(" => CrochetToken::LeftParen,
+            ")" => CrochetToken::RightParen,
+            _ => CrochetToken::Unknown,
+        });
+
+    let integer = text::digits(10).to_slice().to(CrochetToken::Integer);
+
+    let token = choice((
+        integer,
+        symbol,
+        keyword,
+        inline_whitespace().at_least(1).to(CrochetToken::Whitespace),
+        newline().to(CrochetToken::Newline),
+        any().to(CrochetToken::Unknown),
+    ))
+    .map_with(|token, extra| {
+        let span: SimpleSpan = extra.span();
+        (token, span.into_range())
+    });
+
+    token
+        .repeated()
+        .collect::<Vec<_>>()
+        .then(end().map_with(|_, extra| {
+            let span: SimpleSpan = extra.span();
+            (CrochetToken::EOF, span.into_range())
+        }))
+        .map(|(mut tokens, eof)| {
+            tokens.push(eof);
+            tokens
         })
 }
 
-fn integer_parser<'src>() -> impl Parser<'src, &'src str, Token, LexExtra<'src>> {
-    text::digits(10)
-        .to_slice()
-        .validate(
-            |value: &'src str, extra, emitter| match value.parse::<u32>() {
-                Ok(int) => Token::Integer(int),
-                Err(error) => {
-                    let parse_error = match error.kind() {
-                        IntErrorKind::PosOverflow => LexError::IntegerOverflow(value.to_string()),
-                        _ => LexError::Unknown,
-                    };
-
-                    emitter.emit(Rich::custom(extra.span(), parse_error));
-                    Token::Error
-                }
-            },
-        )
-}
-
-fn token_parser<'src>() -> impl Parser<'src, &'src str, (Token, SimpleSpan), LexExtra<'src>> {
-    choice((
-        integer_parser(),
-        symbol_parser(),
-        keyword_parser(),
-        newline().to(Token::NewLine),
-    ))
-    .map_err(|err| Rich::custom(*err.span(), LexError::Unknown))
-    .recover_with(via_parser(any().to(Token::Error)))
-    .map_with(|token, extra| (token, extra.span()))
-}
-
-fn lexer<'src>() -> impl Parser<'src, &'src str, Vec<(Token, SimpleSpan)>, LexExtra<'src>> {
-    token_parser()
-        .padded_by(inline_whitespace())
-        .repeated()
-        .collect()
-}
-
-impl Token {
-    pub fn lex(input: &str) -> (Vec<(Token, SimpleSpan)>, Vec<(LexError, SimpleSpan)>) {
-        let (output, errors) = lexer().parse(input).into_output_errors();
-
-        let errors = errors
-            .into_iter()
-            .map(|err| {
-                (
-                    match err.reason() {
-                        RichReason::Custom(error) => error.clone(),
-                        _ => LexError::Unknown,
-                    },
-                    err.span().clone(),
-                )
-            })
-            .collect();
-
-        (output.unwrap_or_else(Vec::new), errors)
-    }
+pub fn lex(input: &str) -> Vec<(CrochetToken, Range<usize>)> {
+    lexer().parse(input).into_output().unwrap_or_else(Vec::new)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chumsky::error::RichReason;
+    use pretty_assertions::assert_eq;
 
     #[test]
     fn should_lex_stitch_keywords() {
         let result = lexer()
             .parse("sk ch slst ss sl sc hdc dc tr dtr")
-            .into_result();
+            .into_result()
+            .map(|vec| {
+                vec.into_iter()
+                    .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                    .collect()
+            });
 
         assert_eq!(
             result,
-            Ok([
-                (Token::Sk, 0..2),
-                (Token::Ch, 3..5),
-                (Token::SlSt, 6..10),
-                (Token::Ss, 11..13),
-                (Token::Sl, 14..16),
-                (Token::Sc, 17..19),
-                (Token::Hdc, 20..23),
-                (Token::Dc, 24..26),
-                (Token::Tr, 27..29),
-                (Token::Dtr, 30..33),
-            ]
-            .into_iter()
-            .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect())
+            Ok(vec![
+                (CrochetToken::Sk, 0..2),
+                (CrochetToken::Ch, 3..5),
+                (CrochetToken::SlSt, 6..10),
+                (CrochetToken::Ss, 11..13),
+                (CrochetToken::Sl, 14..16),
+                (CrochetToken::Sc, 17..19),
+                (CrochetToken::Hdc, 20..23),
+                (CrochetToken::Dc, 24..26),
+                (CrochetToken::Tr, 27..29),
+                (CrochetToken::Dtr, 30..33),
+            ])
         )
     }
 
@@ -278,169 +126,142 @@ mod tests {
     fn should_lex_keywords() {
         let result = lexer()
             .parse("mr mc magic ring circle a inc increase dec decrease tog together over next stitches stitch sts st into in")
-            .into_result();
+            .into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
 
         assert_eq!(
             result,
-            Ok([
-                (Token::Mr, 0..2),
-                (Token::Mc, 3..5),
-                (Token::Magic, 6..11),
-                (Token::Ring, 12..16),
-                (Token::Circle, 17..23),
-                (Token::A, 24..25),
-                (Token::Inc, 26..29),
-                (Token::Increase, 30..38),
-                (Token::Dec, 39..42),
-                (Token::Decrease, 43..51),
-                (Token::Tog, 52..55),
-                (Token::Together, 56..64),
-                (Token::Over, 65..69),
-                (Token::Next, 70..74),
-                (Token::Stitches, 75..83),
-                (Token::Stitch, 84..90),
-                (Token::Sts, 91..94),
-                (Token::St, 95..97),
-                (Token::Into, 98..102),
-                (Token::In, 103..105)
-            ]
-            .into_iter()
-            .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect())
+            Ok(vec![
+                (CrochetToken::Mr, 0..2),
+                (CrochetToken::Mc, 3..5),
+                (CrochetToken::Magic, 6..11),
+                (CrochetToken::Ring, 12..16),
+                (CrochetToken::Circle, 17..23),
+                (CrochetToken::A, 24..25),
+                (CrochetToken::Inc, 26..29),
+                (CrochetToken::Increase, 30..38),
+                (CrochetToken::Dec, 39..42),
+                (CrochetToken::Decrease, 43..51),
+                (CrochetToken::Tog, 52..55),
+                (CrochetToken::Together, 56..64),
+                (CrochetToken::Over, 65..69),
+                (CrochetToken::Next, 70..74),
+                (CrochetToken::Stitches, 75..83),
+                (CrochetToken::Stitch, 84..90),
+                (CrochetToken::Sts, 91..94),
+                (CrochetToken::St, 95..97),
+                (CrochetToken::Into, 98..102),
+                (CrochetToken::In, 103..105)
+            ])
         )
     }
 
     #[test]
     fn should_lex_symbols() {
-        let result = lexer().parse(",(-)*").into_result();
+        let result = lexer().parse(",(-)*").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
 
         assert_eq!(
             result,
-            Ok([
-                (Token::Comma, 0..1),
-                (Token::LeftParen, 1..2),
-                (Token::Hyphen, 2..3),
-                (Token::RightParen, 3..4),
-                (Token::Star, 4..5),
-            ]
-            .into_iter()
-            .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect())
+            Ok(vec![
+                (CrochetToken::Comma, 0..1),
+                (CrochetToken::LeftParen, 1..2),
+                (CrochetToken::Hyphen, 2..3),
+                (CrochetToken::RightParen, 3..4),
+                (CrochetToken::Star, 4..5),
+            ])
         )
     }
 
     #[test]
     fn should_lex_digits() {
-        let result = lexer().parse("1230 0 007").into_result();
+        let result = lexer().parse("1230 0 007").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
 
         assert_eq!(
             result,
-            Ok([
-                (Token::Integer(1230), 0..4),
-                (Token::Integer(0), 5..6),
-                (Token::Integer(007), 7..10),
-            ]
-            .into_iter()
-            .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect())
+            Ok(vec![
+                (CrochetToken::Integer, 0..4),
+                (CrochetToken::Integer, 5..6),
+                (CrochetToken::Integer, 7..10),
+            ])
         )
     }
 
     #[test]
     fn should_lex_new_lines() {
-        let result = lexer().parse("\n\r \r\n").into_result();
+        let result = lexer().parse("\n\r \r\n").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
 
         assert_eq!(
             result,
-            Ok([
-                (Token::NewLine, 0..1),
-                (Token::NewLine, 1..2),
-                (Token::NewLine, 3..5),
-            ]
-            .into_iter()
-            .map(|(token, range)| (token, SimpleSpan::from(range)))
-            .collect())
+            Ok(vec![
+                (CrochetToken::Newline, 0..1),
+                (CrochetToken::Newline, 1..2),
+                (CrochetToken::Newline, 3..5),
+            ])
         )
     }
 
     #[test]
     fn should_fail_on_valid_keyword_chain() {
-        let (output, errors) = lexer().parse("scsc").into_output_errors();
-
-        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..4))]));
-
-        assert_eq!(
-            errors
-                .into_iter()
-                .map(|err| err.reason().clone())
-                .collect::<Vec<_>>(),
-            vec![RichReason::Custom(LexError::UnknownKeyword(
-                "scsc".to_string()
-            ))]
-        )
+        let result = lexer().parse("scsc").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
+        assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..4)]));
     }
 
     #[test]
     fn should_fail_on_unknown_keyword() {
-        let (output, errors) = lexer().parse("foo").into_output_errors();
-
-        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..3))]));
-
-        assert_eq!(
-            errors
-                .into_iter()
-                .map(|err| err.reason().clone())
-                .collect::<Vec<_>>(),
-            vec![RichReason::Custom(LexError::UnknownKeyword(
-                "foo".to_string()
-            ))]
-        )
+        let result = lexer().parse("foo").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
+        assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..3)]));
     }
 
     #[test]
     fn should_fail_on_unknown_symbol() {
-        let (output, errors) = lexer().parse("@").into_output_errors();
-
-        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..1))]));
-
-        assert_eq!(
-            errors
-                .into_iter()
-                .map(|err| err.reason().clone())
-                .collect::<Vec<_>>(),
-            vec![RichReason::Custom(LexError::UnknownSymbol("@".to_string()))]
-        )
+        let result = lexer().parse("@").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
+        assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..1)]));
     }
 
     #[test]
     fn should_fail_on_non_ascii_word() {
-        let (output, errors) = lexer().parse("löl").into_output_errors();
-
-        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..4))]));
-
-        assert_eq!(
-            errors
-                .into_iter()
-                .map(|err| err.reason().clone())
-                .collect::<Vec<_>>(),
-            vec![RichReason::Custom(LexError::UnknownKeyword(
-                "löl".to_string()
-            ))]
-        )
+        let result = lexer().parse("löl").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
+        assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..4)]));
     }
 
     #[test]
     fn should_fail_on_unknown_char() {
-        let (output, errors) = lexer().parse("💝").into_output_errors();
-
-        assert_eq!(output, Some(vec![(Token::Error, SimpleSpan::from(0..4))]));
-
-        assert_eq!(
-            errors
-                .into_iter()
-                .map(|err| err.reason().clone())
-                .collect::<Vec<_>>(),
-            vec![RichReason::Custom(LexError::Unknown)]
-        )
+        let result = lexer().parse("💝").into_result().map(|vec| {
+            vec.into_iter()
+                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
+                .collect()
+        });
+        assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..4)]));
     }
 }

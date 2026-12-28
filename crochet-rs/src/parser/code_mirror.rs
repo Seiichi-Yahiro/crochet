@@ -1,4 +1,5 @@
-use crate::parser::lexer::Token;
+use crate::parser::lexer::lex;
+use crate::parser::tokens::CrochetToken;
 use serde::Serialize;
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -30,55 +31,53 @@ impl CodeMirrorToken {
 
 #[wasm_bindgen]
 pub fn code_mirror_tokenize(input: &str) -> Vec<Ts<CodeMirrorToken>> {
-    let (output, errors) = Token::lex(input);
+    let tokens = lex(input);
     let mapper = Utf16Mapper::new(input);
 
-    let output = output.into_iter().filter_map(|(token, span)| match token {
-        Token::Integer(_) => Some(CodeMirrorToken {
-            start: span.start,
-            end: span.end,
-            class_name: CodeMirrorClass::Number,
-        }),
-        Token::Sk
-        | Token::Ch
-        | Token::Ss
-        | Token::Sl
-        | Token::SlSt
-        | Token::Sc
-        | Token::Hdc
-        | Token::Dc
-        | Token::Tr
-        | Token::Dtr => Some(CodeMirrorToken {
-            start: span.start,
-            end: span.end,
-            class_name: CodeMirrorClass::Stitch,
-        }),
-        Token::Mr
-        | Token::Mc
-        | Token::Magic
-        | Token::Ring
-        | Token::Circle
-        | Token::Inc
-        | Token::Increase
-        | Token::Dec
-        | Token::Decrease
-        | Token::Tog
-        | Token::Together => Some(CodeMirrorToken {
-            start: span.start,
-            end: span.end,
-            class_name: CodeMirrorClass::Keyword,
-        }),
-        _ => None,
-    });
-
-    let errors = errors.into_iter().map(|(_error, span)| CodeMirrorToken {
-        start: span.start,
-        end: span.end,
-        class_name: CodeMirrorClass::Error,
-    });
-
-    output
-        .chain(errors)
+    tokens
+        .into_iter()
+        .filter_map(|(token, span)| match token {
+            CrochetToken::Integer => Some(CodeMirrorToken {
+                start: span.start,
+                end: span.end,
+                class_name: CodeMirrorClass::Number,
+            }),
+            CrochetToken::Sk
+            | CrochetToken::Ch
+            | CrochetToken::Ss
+            | CrochetToken::Sl
+            | CrochetToken::SlSt
+            | CrochetToken::Sc
+            | CrochetToken::Hdc
+            | CrochetToken::Dc
+            | CrochetToken::Tr
+            | CrochetToken::Dtr => Some(CodeMirrorToken {
+                start: span.start,
+                end: span.end,
+                class_name: CodeMirrorClass::Stitch,
+            }),
+            CrochetToken::Mr
+            | CrochetToken::Mc
+            | CrochetToken::Magic
+            | CrochetToken::Ring
+            | CrochetToken::Circle
+            | CrochetToken::Inc
+            | CrochetToken::Increase
+            | CrochetToken::Dec
+            | CrochetToken::Decrease
+            | CrochetToken::Tog
+            | CrochetToken::Together => Some(CodeMirrorToken {
+                start: span.start,
+                end: span.end,
+                class_name: CodeMirrorClass::Keyword,
+            }),
+            CrochetToken::Unknown => Some(CodeMirrorToken {
+                start: span.start,
+                end: span.end,
+                class_name: CodeMirrorClass::Error,
+            }),
+            _ => None,
+        })
         .map(|mut token| {
             token.map_to_utf16(&mapper);
             token

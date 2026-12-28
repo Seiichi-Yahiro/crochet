@@ -4,7 +4,6 @@ mod camera;
 mod graph;
 pub mod parser;
 mod pattern;
-mod utils;
 
 use crate::camera::{CameraPlugin, PanOrbitCamera, PanOrbitCameraSettings};
 use crate::graph::CrochetGraph;

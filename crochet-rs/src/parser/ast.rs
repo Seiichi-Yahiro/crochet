@@ -1,4 +1,4 @@
-use crate::parser::cst::{
+use crate::parser::tokens::{
     CrochetToken, DecreaseInstruction, IncreaseInstruction, Instruction, InstructionGroup,
     IntegerLiteral, List, MagicRingInstruction, Parenthesized, Pattern, PatternRow, RepeatPrefix,
     RepeatSuffix, Root, StitchInstruction, StitchIntoInstruction, StitchLiteral,
@@ -227,8 +227,10 @@ impl Parenthesized {
 #[cfg(test)]
 mod tests {
     use crate::parser::ast::StitchKind;
-    use crate::parser::cst::{Decrease, Increase, Instruction, Parser, Root};
+    use crate::parser::cst::Parser;
+    use crate::parser::tokens::{Decrease, Increase, Instruction, Root};
     use ast_node::AstNode;
+    use pretty_assertions::assert_eq;
     use std::assert_matches;
 
     fn parse_first_instruction(input: &str) -> Instruction {
