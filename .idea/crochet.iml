@@ -4,6 +4,8 @@
     <content url="file://$MODULE_DIR$">
       <sourceFolder url="file://$MODULE_DIR$/crochet-rs/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crochet-rs/ast_node/ast_node_proc_macro/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/crochet-rs/ast_node/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/crochet-rs/target" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
       <excludeFolder url="file://$MODULE_DIR$/crochet-rs/pkg" />

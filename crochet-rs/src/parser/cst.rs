@@ -1,3 +1,4 @@
+use ast_node::GenerateAst;
 use chumsky::Parser as ChumskyParser;
 use chumsky::container::Seq;
 use chumsky::prelude::*;
@@ -8,7 +9,8 @@ use cstree::syntax::ResolvedNode;
 use std::collections::HashSet;
 use std::ops::Range;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, cstree::Syntax)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, cstree::Syntax, GenerateAst)]
+#[ast_enum(Instruction = [Increase, Decrease])]
 #[repr(u32)]
 pub enum CrochetToken {
     // Keywords
@@ -59,31 +61,46 @@ pub enum CrochetToken {
     Error,
 
     // Nodes
+    #[ast_node]
     Root,
 
+    #[ast_node]
     Pattern,
+    #[ast_node]
     PatternRow,
 
-    Instruction,
+    #[ast_node(enum = Instruction)]
     InstructionGroup,
 
+    #[ast_node]
     List,
+    #[ast_node]
     Parenthesized,
 
+    #[ast_node]
     StitchLiteral,
+    #[ast_node]
     IntegerLiteral,
 
+    #[ast_node]
     RepeatPrefix,
+    #[ast_node]
     RepeatSuffix,
 
+    #[ast_node(enum = Instruction)]
     StitchInstruction,
 
+    #[ast_node(enum = Increase)]
     IncreaseInstruction,
+    #[ast_node(enum = Increase)]
     StitchIntoInstruction,
 
+    #[ast_node(enum = Decrease)]
     DecreaseInstruction,
+    #[ast_node(enum = Decrease)]
     StitchTogetherInstruction,
 
+    #[ast_node(enum = Instruction)]
     MagicRingInstruction,
 }
 
@@ -176,7 +193,7 @@ impl CrochetToken {
             })
     }
 
-    fn lex(input: &str) -> Vec<(CrochetToken, Range<usize>)> {
+    pub fn lex(input: &str) -> Vec<(CrochetToken, Range<usize>)> {
         Self::lexer()
             .parse(input)
             .into_output()
@@ -184,17 +201,12 @@ impl CrochetToken {
     }
 }
 
-trait TokenSet {
-    fn new_union(&self, tokens: &[CrochetToken]) -> Self
-    where
-        Self: Sized;
+trait TokenSet: Sized {
+    fn new_union(&self, tokens: &[CrochetToken]) -> Self;
 }
 
 impl TokenSet for HashSet<CrochetToken> {
-    fn new_union(&self, tokens: &[CrochetToken]) -> Self
-    where
-        Self: Sized,
-    {
+    fn new_union(&self, tokens: &[CrochetToken]) -> Self {
         let mut set = self.clone();
         set.extend(tokens.into_iter());
         set
@@ -202,13 +214,13 @@ impl TokenSet for HashSet<CrochetToken> {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
-struct ParseError {
+pub struct ParseError {
     expected: Vec<CrochetToken>,
     span: Range<usize>,
 }
 
 #[derive(Debug)]
-struct Parser<'src> {
+pub struct Parser<'src> {
     src: &'src str,
     pos: usize,
     tokens: Vec<(CrochetToken, Range<usize>)>,
@@ -217,13 +229,13 @@ struct Parser<'src> {
 }
 
 #[derive(Debug, Clone)]
-struct ParseResult {
-    root: ResolvedNode<CrochetToken>,
-    errors: Vec<ParseError>,
+pub struct ParseResult {
+    pub root: ResolvedNode<CrochetToken>,
+    pub errors: Vec<ParseError>,
 }
 
 impl<'src> Parser<'src> {
-    fn new(input: &'src str) -> Self {
+    pub fn new(input: &'src str) -> Self {
         let tokens = CrochetToken::lex(input);
 
         Self {
@@ -379,7 +391,7 @@ impl<'src> Parser<'src> {
         result
     }
 
-    fn finish(self) -> ParseResult {
+    pub fn finish(self) -> ParseResult {
         let (tree, cache) = self.builder.finish();
         let interner = cache.unwrap().into_interner().unwrap();
         let root = ResolvedNode::<CrochetToken>::new_root_with_resolver(tree, interner);
@@ -390,7 +402,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    fn parse(&mut self) {
+    pub fn parse(&mut self) {
         self.with(CrochetToken::Root, |this| {
             this.eat_trivia();
             this.parse_pattern(HashSet::from([CrochetToken::EOF]));
@@ -439,65 +451,64 @@ impl<'src> Parser<'src> {
                 CrochetToken::Star,
                 recovery_points.new_union(&[CrochetToken::Integer]),
             );
-            this.expect(CrochetToken::Integer, recovery_points);
+
+            this.parse_integer_literal(recovery_points);
         })
     }
 
     fn parse_instruction(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::Instruction, |this| {
-            let checkpoint = this.builder.checkpoint();
+        let checkpoint = self.builder.checkpoint();
 
-            if this.at(CrochetToken::Integer) {
-                this.parse_repeat_prefix(recovery_points.clone());
-            }
+        if self.at(CrochetToken::Integer) {
+            self.parse_repeat_prefix(recovery_points.clone());
+        }
 
-            match this.peek() {
-                CrochetToken::LeftParen => {
-                    this.parse_instruction_group(checkpoint, recovery_points);
-                }
-                CrochetToken::Sk
-                | CrochetToken::Ch
-                | CrochetToken::SlSt
-                | CrochetToken::Sl
-                | CrochetToken::Ss
-                | CrochetToken::Sc
-                | CrochetToken::Hdc
-                | CrochetToken::Dc
-                | CrochetToken::Tr
-                | CrochetToken::Dtr => {
-                    this.parse_stitch(checkpoint, recovery_points);
-                }
-                CrochetToken::Inc | CrochetToken::Increase => {
-                    this.parse_unspecified_increase(checkpoint, recovery_points);
-                }
-                CrochetToken::Dec | CrochetToken::Decrease => {
-                    this.parse_unspecified_decrease(checkpoint, recovery_points);
-                }
-                _ => {
-                    // Keep in sync with branches above
-                    this.expected(
-                        &[
-                            CrochetToken::LeftParen,
-                            CrochetToken::Sk,
-                            CrochetToken::Ch,
-                            CrochetToken::SlSt,
-                            CrochetToken::Sl,
-                            CrochetToken::Ss,
-                            CrochetToken::Sc,
-                            CrochetToken::Hdc,
-                            CrochetToken::Dc,
-                            CrochetToken::Tr,
-                            CrochetToken::Dtr,
-                            CrochetToken::Inc,
-                            CrochetToken::Increase,
-                            CrochetToken::Dec,
-                            CrochetToken::Decrease,
-                        ],
-                        recovery_points,
-                    );
-                }
+        match self.peek() {
+            CrochetToken::LeftParen => {
+                self.parse_instruction_group(checkpoint, recovery_points);
             }
-        });
+            CrochetToken::Sk
+            | CrochetToken::Ch
+            | CrochetToken::SlSt
+            | CrochetToken::Sl
+            | CrochetToken::Ss
+            | CrochetToken::Sc
+            | CrochetToken::Hdc
+            | CrochetToken::Dc
+            | CrochetToken::Tr
+            | CrochetToken::Dtr => {
+                self.parse_stitch(checkpoint, recovery_points);
+            }
+            CrochetToken::Inc | CrochetToken::Increase => {
+                self.parse_unspecified_increase(checkpoint, recovery_points);
+            }
+            CrochetToken::Dec | CrochetToken::Decrease => {
+                self.parse_unspecified_decrease(checkpoint, recovery_points);
+            }
+            _ => {
+                // Keep in sync with branches above
+                self.expected(
+                    &[
+                        CrochetToken::LeftParen,
+                        CrochetToken::Sk,
+                        CrochetToken::Ch,
+                        CrochetToken::SlSt,
+                        CrochetToken::Sl,
+                        CrochetToken::Ss,
+                        CrochetToken::Sc,
+                        CrochetToken::Hdc,
+                        CrochetToken::Dc,
+                        CrochetToken::Tr,
+                        CrochetToken::Dtr,
+                        CrochetToken::Inc,
+                        CrochetToken::Increase,
+                        CrochetToken::Dec,
+                        CrochetToken::Decrease,
+                    ],
+                    recovery_points,
+                );
+            }
+        }
     }
 
     fn parse_instruction_group(
@@ -696,8 +707,7 @@ impl<'src> Parser<'src> {
 
         self.eat(CrochetToken::Next);
 
-        self.expect(
-            CrochetToken::Integer,
+        self.parse_integer_literal(
             recovery_points.new_union(&[CrochetToken::Sts, CrochetToken::Stitches]),
         );
 

@@ -1,0 +1,8 @@
+[package]
+name = "ast_node"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ast_node_proc_macro = { path = "ast_node_proc_macro" }
+cstree = "0.15.0"

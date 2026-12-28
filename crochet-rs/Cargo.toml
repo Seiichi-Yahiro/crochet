@@ -3,6 +3,9 @@ name = "crochet-rs"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = [".", "ast_node"]
+
 [lib]
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
@@ -13,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 wasm-opt = false
 
 [dependencies]
+ast_node = { path = "ast_node" }
 bevy = { version = "0.19.1", features = ["bevy_dev_tools"] }
 wasm-bindgen = "0.2.128"
 tsify = "0.5.8"
