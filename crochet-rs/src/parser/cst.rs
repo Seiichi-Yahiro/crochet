@@ -7,11 +7,11 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 trait TokenSet: Sized {
-    fn new_union(&self, tokens: &[CrochetToken]) -> Self;
+    fn clone_with(&self, tokens: &[CrochetToken]) -> Self;
 }
 
 impl TokenSet for HashSet<CrochetToken> {
-    fn new_union(&self, tokens: &[CrochetToken]) -> Self {
+    fn clone_with(&self, tokens: &[CrochetToken]) -> Self {
         let mut set = self.clone();
         set.extend(tokens.into_iter());
         set
@@ -245,7 +245,7 @@ impl<'src> Parser<'src> {
 
     fn parse_pattern_row(&mut self, recovery_points: HashSet<CrochetToken>) {
         self.with(CrochetToken::PatternRow, |this| {
-            this.parse_instruction_list(recovery_points.new_union(&[CrochetToken::Newline]));
+            this.parse_instruction_list(recovery_points.clone_with(&[CrochetToken::Newline]));
 
             if !this.input.at(CrochetToken::EOF) {
                 this.expect(CrochetToken::Newline, recovery_points);
@@ -261,7 +261,7 @@ impl<'src> Parser<'src> {
 
     fn parse_repeat_prefix(&mut self, recovery_points: HashSet<CrochetToken>) {
         self.with(CrochetToken::RepeatPrefix, |this| {
-            this.parse_integer_literal(recovery_points.new_union(&[CrochetToken::Star]));
+            this.parse_integer_literal(recovery_points.clone_with(&[CrochetToken::Star]));
             this.ate(CrochetToken::Star);
         });
     }
@@ -270,7 +270,7 @@ impl<'src> Parser<'src> {
         self.with(CrochetToken::RepeatSuffix, |this| {
             this.expect(
                 CrochetToken::Star,
-                recovery_points.new_union(&[CrochetToken::Integer]),
+                recovery_points.clone_with(&[CrochetToken::Integer]),
             );
 
             this.parse_integer_literal(recovery_points);
@@ -339,7 +339,7 @@ impl<'src> Parser<'src> {
     ) {
         self.with(CrochetToken::Parenthesized, |this| {
             this.expect(CrochetToken::LeftParen, recovery_points.clone());
-            this.parse_instruction_list(recovery_points.new_union(&[CrochetToken::RightParen]));
+            this.parse_instruction_list(recovery_points.clone_with(&[CrochetToken::RightParen]));
             this.expect(CrochetToken::RightParen, recovery_points.clone());
         });
 
@@ -366,7 +366,7 @@ impl<'src> Parser<'src> {
     fn parse_instruction_list(&mut self, recovery_points: HashSet<CrochetToken>) {
         self.with(CrochetToken::List, |this| {
             loop {
-                this.parse_instruction(recovery_points.new_union(&[CrochetToken::Comma]));
+                this.parse_instruction(recovery_points.clone_with(&[CrochetToken::Comma]));
 
                 if !this.ate(CrochetToken::Comma) {
                     break;
@@ -422,7 +422,7 @@ impl<'src> Parser<'src> {
 
     fn parse_stitch_together_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
         self.parse_integer_literal(
-            recovery_points.new_union(&[CrochetToken::Tog, CrochetToken::Together]),
+            recovery_points.clone_with(&[CrochetToken::Tog, CrochetToken::Together]),
         );
 
         self.expect_one_of(
@@ -438,7 +438,7 @@ impl<'src> Parser<'src> {
     ) {
         self.expect(
             CrochetToken::Hyphen,
-            recovery_points.new_union(&[
+            recovery_points.clone_with(&[
                 CrochetToken::Inc,
                 CrochetToken::Increase,
                 CrochetToken::Dec,
@@ -514,7 +514,7 @@ impl<'src> Parser<'src> {
 
         self.expect_one_of(
             &[CrochetToken::Dec, CrochetToken::Decrease],
-            recovery_points.new_union(&[CrochetToken::Over]),
+            recovery_points.clone_with(&[CrochetToken::Over]),
         );
 
         if self.input.at(CrochetToken::Over) {
@@ -527,7 +527,7 @@ impl<'src> Parser<'src> {
     fn parse_decrease_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
         self.expect(
             CrochetToken::Over,
-            recovery_points.new_union(&[
+            recovery_points.clone_with(&[
                 CrochetToken::Next,
                 CrochetToken::Integer,
                 CrochetToken::Sts,
@@ -538,7 +538,7 @@ impl<'src> Parser<'src> {
         self.ate(CrochetToken::Next);
 
         self.parse_integer_literal(
-            recovery_points.new_union(&[CrochetToken::Sts, CrochetToken::Stitches]),
+            recovery_points.clone_with(&[CrochetToken::Sts, CrochetToken::Stitches]),
         );
 
         self.expect_one_of(
@@ -554,7 +554,7 @@ impl<'src> Parser<'src> {
     ) {
         self.expect_one_of(
             &[CrochetToken::In, CrochetToken::Into],
-            recovery_points.new_union(&[
+            recovery_points.clone_with(&[
                 CrochetToken::Next,
                 CrochetToken::A,
                 CrochetToken::Mr,
