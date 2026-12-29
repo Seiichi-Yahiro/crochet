@@ -27,9 +27,7 @@ struct TokenInput<'str> {
 }
 
 impl<'src> TokenInput<'src> {
-    fn new(src: &'src str) -> Self {
-        let tokens = lex(src);
-
+    fn new(src: &'src str, tokens: Vec<(CrochetToken, Range<usize>)>) -> Self {
         Self {
             src,
             pos: 0,
@@ -88,8 +86,8 @@ impl<'src> TokenInput<'src> {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct ParseError {
-    expected: Vec<CrochetToken>,
-    span: Range<usize>,
+    pub expected: Vec<CrochetToken>,
+    pub span: Range<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -631,10 +629,14 @@ impl<'src> Parser<'src> {
     }
 }
 
-pub fn parse(src: &str) -> ParseResult {
-    let mut parser = Parser::new(TokenInput::new(src));
+pub fn parse_tokens(src: &str, tokens: Vec<(CrochetToken, Range<usize>)>) -> ParseResult {
+    let mut parser = Parser::new(TokenInput::new(src, tokens));
     parser.parse();
     parser.finish()
+}
+
+pub fn parse_str(src: &str) -> ParseResult {
+    parse_tokens(src, lex(src))
 }
 
 #[cfg(test)]
@@ -825,7 +827,7 @@ mod tests {
     }
 
     fn test_parse_with_roundtrip(input: &str) -> ParseResult {
-        let result = parse(input);
+        let result = parse_str(input);
 
         assert_eq!(
             result.ast.node().to_string(),
@@ -934,7 +936,7 @@ mod tests {
         scc, 2 sc in st, dec over 2
         ";
 
-        let result = parse(input);
+        let result = parse_str(input);
 
         assert_eq!(
             result.ast.node().to_string(),

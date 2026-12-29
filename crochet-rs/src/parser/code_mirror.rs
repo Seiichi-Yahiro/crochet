@@ -1,47 +1,63 @@
+use crate::parser::cst::parse_tokens;
 use crate::parser::lexer::lex;
 use crate::parser::tokens::CrochetToken;
+use itertools::Itertools;
 use serde::Serialize;
 use tsify::{Ts, Tsify};
+use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[derive(Tsify, Serialize)]
+#[derive(Debug, Tsify, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CodeMirrorClass {
     Number,
     Stitch,
     Keyword,
-    Error,
+    Unknown,
 }
 
-#[derive(Tsify, Serialize)]
+#[derive(Debug, Tsify, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeMirrorToken {
-    start: usize,
-    end: usize,
+    from: usize,
+    to: usize,
     class_name: CodeMirrorClass,
 }
 
-impl CodeMirrorToken {
-    fn map_to_utf16(&mut self, mapper: &Utf16Mapper) {
-        let (start, end) = mapper.to_utf16_span(self.start, self.end);
-        self.start = start;
-        self.end = end;
-    }
+#[derive(Debug, Tsify, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Severity {
+    Hint,
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Tsify, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMirrorDiagnostic {
+    from: usize,
+    to: usize,
+    severity: Severity,
+    message: String,
+}
+
+#[derive(Debug, Tsify, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeMirrorParseResult {
+    tokens: Vec<CodeMirrorToken>,
+    diagnostics: Vec<CodeMirrorDiagnostic>,
 }
 
 #[wasm_bindgen]
-pub fn code_mirror_tokenize(input: &str) -> Vec<Ts<CodeMirrorToken>> {
+pub fn parse_crochet(input: &str) -> Result<Ts<CodeMirrorParseResult>, JsError> {
     let tokens = lex(input);
     let mapper = Utf16Mapper::new(input);
 
-    tokens
-        .into_iter()
-        .filter_map(|(token, span)| match token {
-            CrochetToken::Integer => Some(CodeMirrorToken {
-                start: span.start,
-                end: span.end,
-                class_name: CodeMirrorClass::Number,
-            }),
+    let code_mirror_tokens = tokens
+        .iter()
+        .filter_map(|(token, span)| match *token {
+            CrochetToken::Integer => Some((span, CodeMirrorClass::Number)),
             CrochetToken::Sk
             | CrochetToken::Ch
             | CrochetToken::Ss
@@ -51,11 +67,7 @@ pub fn code_mirror_tokenize(input: &str) -> Vec<Ts<CodeMirrorToken>> {
             | CrochetToken::Hdc
             | CrochetToken::Dc
             | CrochetToken::Tr
-            | CrochetToken::Dtr => Some(CodeMirrorToken {
-                start: span.start,
-                end: span.end,
-                class_name: CodeMirrorClass::Stitch,
-            }),
+            | CrochetToken::Dtr => Some((span, CodeMirrorClass::Stitch)),
             CrochetToken::Mr
             | CrochetToken::Mc
             | CrochetToken::Magic
@@ -66,24 +78,50 @@ pub fn code_mirror_tokenize(input: &str) -> Vec<Ts<CodeMirrorToken>> {
             | CrochetToken::Dec
             | CrochetToken::Decrease
             | CrochetToken::Tog
-            | CrochetToken::Together => Some(CodeMirrorToken {
-                start: span.start,
-                end: span.end,
-                class_name: CodeMirrorClass::Keyword,
-            }),
-            CrochetToken::Unknown => Some(CodeMirrorToken {
-                start: span.start,
-                end: span.end,
-                class_name: CodeMirrorClass::Error,
-            }),
+            | CrochetToken::Together => Some((span, CodeMirrorClass::Keyword)),
+            CrochetToken::Unknown => Some((span, CodeMirrorClass::Unknown)),
             _ => None,
         })
-        .map(|mut token| {
-            token.map_to_utf16(&mapper);
-            token
+        .map(|(span, class)| {
+            let (from, to) = mapper.to_utf16_span(span.start, span.end);
+
+            CodeMirrorToken {
+                from,
+                to,
+                class_name: class,
+            }
         })
-        .filter_map(|token| token.into_ts().ok())
-        .collect()
+        .collect::<Vec<_>>();
+
+    let parse_result = parse_tokens(input, tokens);
+
+    let diagnostics = parse_result
+        .errors
+        .iter()
+        .map(|error| {
+            let (from, to) = mapper.to_utf16_span(error.span.start, error.span.end);
+
+            CodeMirrorDiagnostic {
+                from,
+                to,
+                severity: Severity::Error,
+                message: format!(
+                    "Expected: {}",
+                    error
+                        .expected
+                        .iter()
+                        .map(CrochetToken::to_string)
+                        .join(", ")
+                ),
+            }
+        })
+        .collect();
+
+    Ok(CodeMirrorParseResult {
+        tokens: code_mirror_tokens,
+        diagnostics,
+    }
+    .into_ts()?)
 }
 
 struct Utf16Mapper {

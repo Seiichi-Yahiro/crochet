@@ -12,6 +12,7 @@
         "build:rust": "cd ./crochet-rs && cargo make web"
     },
     "dependencies": {
+        "@codemirror/lint": "6.9.8",
         "@tailwindcss/vite": "4.3.3",
         "@uiw/react-codemirror": "4.25.15",
         "class-variance-authority": "0.7.1",

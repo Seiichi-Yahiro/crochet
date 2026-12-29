@@ -227,13 +227,13 @@ impl Parenthesized {
 #[cfg(test)]
 mod tests {
     use crate::parser::ast::StitchKind;
-    use crate::parser::cst::parse;
+    use crate::parser::cst::parse_str;
     use crate::parser::tokens::{Decrease, Increase, Instruction};
     use pretty_assertions::assert_eq;
     use std::assert_matches;
 
     fn parse_first_instruction(input: &str) -> Instruction {
-        let result = parse(input);
+        let result = parse_str(input);
 
         let instructions = result
             .ast
