@@ -190,7 +190,18 @@ impl<'src> Parser<'src> {
             return;
         }
 
-        let error_span = consumed.first().unwrap().1.start..consumed.last().unwrap().1.end;
+        let error_span = {
+            let start = consumed.first().unwrap().1.start;
+
+            let end = consumed
+                .iter()
+                .rfind(|(token, _)| *token != CrochetToken::Whitespace)
+                .unwrap()
+                .1
+                .end;
+
+            start..end
+        };
 
         self.with(CrochetToken::Error, |this| {
             for (token, span) in consumed {
