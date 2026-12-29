@@ -643,6 +643,187 @@ mod tests {
     use pretty_assertions::assert_eq;
     use proptest::prelude::*;
 
+    #[test]
+    #[ignore]
+    fn create_instruction_railroad_diagram() {
+        use railroad::*;
+
+        let int = Terminal::new("integer".to_string());
+        let star = Terminal::new("*".to_string());
+        let next = Terminal::new("next".to_string());
+        let hyphen = Terminal::new("-".to_string());
+        let comma = Terminal::new(",".to_string());
+
+        let unspecified_inc = Choice::new(vec![
+            Terminal::new("inc".to_string()),
+            Terminal::new("increase".to_string()),
+        ]);
+
+        let unspecified_dec = {
+            let dec_choice = Choice::new(vec![
+                Terminal::new("dec".to_string()),
+                Terminal::new("decrease".to_string()),
+            ]);
+
+            let sts_choice = Choice::new(vec![
+                Terminal::new("sts".to_string()),
+                Terminal::new("stitches".to_string()),
+            ]);
+
+            let dec_suffix = Sequence::<Box<dyn Node>>::new(vec![
+                Box::new(Terminal::new("over".to_string())),
+                Box::new(Optional::new(next.clone())),
+                Box::new(int.clone()),
+                Box::new(sts_choice),
+            ]);
+
+            Sequence::<Box<dyn Node>>::new(vec![
+                Box::new(dec_choice),
+                Box::new(Optional::new(dec_suffix)),
+            ])
+        };
+
+        let into_suffix = {
+            let into_choice = Choice::new(vec![
+                Terminal::new("in".to_string()),
+                Terminal::new("into".to_string()),
+            ]);
+
+            let st_choice = Choice::new(vec![
+                Terminal::new("st".to_string()),
+                Terminal::new("stitch".to_string()),
+            ]);
+
+            let next_stitch =
+                Sequence::<Box<dyn Node>>::new(vec![Box::new(next.clone()), Box::new(st_choice)]);
+
+            let magic_ring_suffix = {
+                let ring_or_circle = Choice::new(vec![
+                    Terminal::new("ring".to_string()),
+                    Terminal::new("circle".to_string()),
+                ]);
+
+                let magic_ring_circle = Sequence::<Box<dyn Node>>::new(vec![
+                    Box::new(Terminal::new("magic".to_string())),
+                    Box::new(ring_or_circle),
+                ]);
+
+                Sequence::<Box<dyn Node>>::new(vec![
+                    Box::new(Optional::new(Terminal::new("a".to_string()))),
+                    Box::new(Choice::<Box<dyn Node>>::new(vec![
+                        Box::new(Terminal::new("mr".to_string())),
+                        Box::new(Terminal::new("mc".to_string())),
+                        Box::new(magic_ring_circle),
+                    ])),
+                ])
+            };
+
+            Sequence::<Box<dyn Node>>::new(vec![
+                Box::new(into_choice),
+                Box::new(Choice::<Box<dyn Node>>::new(vec![
+                    Box::new(next_stitch),
+                    Box::new(magic_ring_suffix),
+                ])),
+            ])
+        };
+
+        let with_stitch_kind = {
+            let stitch_kind_choice = Choice::new(vec![
+                Terminal::new("sk".to_string()),
+                Terminal::new("ch".to_string()),
+                Terminal::new("slst".to_string()),
+                Terminal::new("sl".to_string()),
+                Terminal::new("ss".to_string()),
+                Terminal::new("sc".to_string()),
+                Terminal::new("hdc".to_string()),
+                Terminal::new("dc".to_string()),
+                Terminal::new("tr".to_string()),
+                Terminal::new("dtr".to_string()),
+            ]);
+
+            let together_suffix = {
+                let tog_choice = Choice::new(vec![
+                    Terminal::new("tog".to_string()),
+                    Terminal::new("together".to_string()),
+                ]);
+
+                Sequence::<Box<dyn Node>>::new(vec![Box::new(int.clone()), Box::new(tog_choice)])
+            };
+
+            let specified_inc_or_dec_suffix = {
+                Sequence::<Box<dyn Node>>::new(vec![
+                    Box::new(hyphen),
+                    Box::new(Choice::<Box<dyn Node>>::new(vec![
+                        Box::new(NonTerminal::new("Increase".to_string())),
+                        Box::new(NonTerminal::new("Decrease".to_string())),
+                    ])),
+                ])
+            };
+
+            Sequence::<Box<dyn Node>>::new(vec![
+                Box::new(stitch_kind_choice),
+                Box::new(Optional::new(Choice::<Box<dyn Node>>::new(vec![
+                    Box::new(together_suffix),
+                    Box::new(specified_inc_or_dec_suffix),
+                    Box::new(NonTerminal::new("Into".to_string())),
+                ]))),
+            ])
+        };
+
+        let repeat_prefix = Sequence::<Box<dyn Node>>::new(vec![
+            Box::new(int.clone()),
+            Box::new(Optional::new(star.clone())),
+        ]);
+
+        let repeat_suffix = Sequence::new(vec![star, int.clone()]);
+
+        let group = {
+            let group_suffix = Choice::<Box<dyn Node>>::new(vec![
+                Box::new(repeat_suffix),
+                Box::new(LabeledBox::new(
+                    into_suffix,
+                    Comment::new("Into".to_string()),
+                )),
+            ]);
+
+            Sequence::<Box<dyn Node>>::new(vec![
+                Box::new(Terminal::new("(".to_string())),
+                Box::new(Repeat::new(
+                    NonTerminal::new("Instruction".to_string()), // TODO * or +?
+                    comma,
+                )),
+                Box::new(Terminal::new(")".to_string())),
+                Box::new(group_suffix),
+            ])
+        };
+
+        let instruction = Sequence::<Box<dyn Node>>::new(vec![
+            Box::new(Optional::new(repeat_prefix)),
+            Box::new(Choice::<Box<dyn Node>>::new(vec![
+                Box::new(group),
+                Box::new(with_stitch_kind),
+                Box::new(LabeledBox::new(
+                    unspecified_inc,
+                    Comment::new("Increase".to_string()),
+                )),
+                Box::new(LabeledBox::new(
+                    unspecified_dec,
+                    Comment::new("Decrease".to_string()),
+                )),
+            ])),
+        ]);
+
+        let labeled_instruction =
+            LabeledBox::new(instruction, Comment::new("Instruction".to_string()));
+
+        let dia = Diagram::new_with_stylesheet(labeled_instruction, &Theme::Light);
+
+        let images_folder =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/images");
+        let file_path = images_folder.join("instruction.svg");
+        std::fs::write(file_path, dia.to_string()).expect("Unable to write svg file");
+    }
+
     fn test_parse_with_roundtrip(input: &str) -> ParseResult {
         let result = parse(input);
 
