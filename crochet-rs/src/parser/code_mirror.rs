@@ -110,7 +110,7 @@ pub fn parse_crochet(input: &str) -> Result<Ts<CodeMirrorParseResult>, JsError> 
                     error
                         .expected
                         .iter()
-                        .map(CrochetToken::to_string)
+                        .map(CrochetToken::as_diagnostic_str)
                         .join(", ")
                 ),
             }

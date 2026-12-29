@@ -1,5 +1,4 @@
 use ast_node::GenerateAst;
-use std::fmt::Display;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, cstree::Syntax, GenerateAst)]
 #[ast_enum(Instruction = [Increase, Decrease])]
@@ -96,52 +95,47 @@ pub enum CrochetToken {
     MagicRingInstruction,
 }
 
-impl Display for CrochetToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> Result<(), std::fmt::Error> {
-        let value = match self {
-            CrochetToken::Sk => "sk",
-            CrochetToken::Ch => "ch",
-            CrochetToken::Ss => "ss",
-            CrochetToken::Sl => "sl",
-            CrochetToken::SlSt => "slst",
-            CrochetToken::Sc => "sc",
-            CrochetToken::Hdc => "hdc",
-            CrochetToken::Dc => "dc",
-            CrochetToken::Tr => "tr",
-            CrochetToken::Dtr => "dtr",
-            CrochetToken::Mr => "mr",
-            CrochetToken::Mc => "mc",
-            CrochetToken::Magic => "magic",
-            CrochetToken::Ring => "ring",
-            CrochetToken::Circle => "circle",
-            CrochetToken::A => "a",
-            CrochetToken::Inc => "inc",
-            CrochetToken::Increase => "increase",
-            CrochetToken::Dec => "dec",
-            CrochetToken::Decrease => "decrease",
-            CrochetToken::Tog => "tog",
-            CrochetToken::Together => "together",
-            CrochetToken::Over => "over",
-            CrochetToken::Next => "next",
-            CrochetToken::Stitches => "stitches",
-            CrochetToken::Stitch => "stitch",
-            CrochetToken::Sts => "sts",
-            CrochetToken::St => "st",
-            CrochetToken::Into => "into",
-            CrochetToken::In => "in",
-            CrochetToken::Comma => ",",
-            CrochetToken::Hyphen => "-",
-            CrochetToken::Star => "*",
-            CrochetToken::LeftParen => "(",
-            CrochetToken::RightParen => ")",
-            CrochetToken::Integer => "integer",
-            CrochetToken::Newline => "newline",
-            CrochetToken::Unknown => "unknown",
-            CrochetToken::Error => "error",
-            CrochetToken::EOF => "EOF",
-            otherwise => &format!("{:?}", otherwise),
-        };
-
-        write!(f, "{}", value)
+impl CrochetToken {
+    pub fn as_diagnostic_str(&self) -> &'static str {
+        match self {
+            CrochetToken::Sk => "'sk'",
+            CrochetToken::Ch => "'ch'",
+            CrochetToken::Ss => "'ss'",
+            CrochetToken::Sl => "'sl'",
+            CrochetToken::SlSt => "'slst'",
+            CrochetToken::Sc => "'sc'",
+            CrochetToken::Hdc => "'hdc'",
+            CrochetToken::Dc => "'dc'",
+            CrochetToken::Tr => "'tr'",
+            CrochetToken::Dtr => "'dtr'",
+            CrochetToken::Mr => "'mr'",
+            CrochetToken::Mc => "'mc'",
+            CrochetToken::Magic => "'magic'",
+            CrochetToken::Ring => "'ring'",
+            CrochetToken::Circle => "'circle'",
+            CrochetToken::A => "'a'",
+            CrochetToken::Inc => "'inc'",
+            CrochetToken::Increase => "'increase'",
+            CrochetToken::Dec => "'dec'",
+            CrochetToken::Decrease => "'decrease'",
+            CrochetToken::Tog => "'tog'",
+            CrochetToken::Together => "'together'",
+            CrochetToken::Over => "'over'",
+            CrochetToken::Next => "'next'",
+            CrochetToken::Stitches => "'stitches'",
+            CrochetToken::Stitch => "'stitch'",
+            CrochetToken::Sts => "'sts'",
+            CrochetToken::St => "'st'",
+            CrochetToken::Into => "'into'",
+            CrochetToken::In => "'in'",
+            CrochetToken::Comma => "','",
+            CrochetToken::Hyphen => "'-'",
+            CrochetToken::Star => "'*'",
+            CrochetToken::LeftParen => "'('",
+            CrochetToken::RightParen => "')'",
+            CrochetToken::Integer => "<integer>",
+            CrochetToken::Newline => "<newline>",
+            _ => "",
+        }
     }
 }
