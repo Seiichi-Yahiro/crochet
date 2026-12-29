@@ -447,30 +447,10 @@ impl<'src> Parser<'src> {
 
         match self.input.peek() {
             CrochetToken::Inc | CrochetToken::Increase => {
-                self.builder
-                    .start_node_at(checkpoint, CrochetToken::IncreaseInstruction);
-
-                self.expect_one_of(
-                    &[CrochetToken::Inc, CrochetToken::Increase],
-                    recovery_points,
-                );
-
-                self.builder.finish_node();
+                self.parse_unspecified_increase(checkpoint, recovery_points);
             }
             CrochetToken::Dec | CrochetToken::Decrease => {
-                self.builder
-                    .start_node_at(checkpoint, CrochetToken::DecreaseInstruction);
-
-                self.expect_one_of(
-                    &[CrochetToken::Dec, CrochetToken::Decrease],
-                    recovery_points.clone(),
-                );
-
-                if self.input.at(CrochetToken::Over) {
-                    self.parse_decrease_suffix(recovery_points);
-                }
-
-                self.builder.finish_node();
+                self.parse_unspecified_decrease(checkpoint, recovery_points);
             }
             _ => {
                 // Keep in sync with branches above
