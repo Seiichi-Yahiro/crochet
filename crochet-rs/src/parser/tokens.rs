@@ -94,12 +94,3 @@ pub enum CrochetToken {
     #[ast_node(enum = Instruction)]
     MagicRingInstruction,
 }
-
-impl CrochetToken {
-    pub fn is_trivia(self) -> bool {
-        match self {
-            CrochetToken::Whitespace => true,
-            _ => false,
-        }
-    }
-}

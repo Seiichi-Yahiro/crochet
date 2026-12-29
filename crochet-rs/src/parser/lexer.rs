@@ -94,16 +94,21 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
+    fn filter_trivia(vec: Vec<(CrochetToken, Range<usize>)>) -> Vec<(CrochetToken, Range<usize>)> {
+        vec.into_iter()
+            .filter(|(token, _)| match *token {
+                CrochetToken::Whitespace | CrochetToken::EOF => false,
+                _ => true,
+            })
+            .collect()
+    }
+
     #[test]
     fn should_lex_stitch_keywords() {
         let result = lexer()
             .parse("sk ch slst ss sl sc hdc dc tr dtr")
             .into_result()
-            .map(|vec| {
-                vec.into_iter()
-                    .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                    .collect()
-            });
+            .map(filter_trivia);
 
         assert_eq!(
             result,
@@ -126,11 +131,7 @@ mod tests {
     fn should_lex_keywords() {
         let result = lexer()
             .parse("mr mc magic ring circle a inc increase dec decrease tog together over next stitches stitch sts st into in")
-            .into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+            .into_result().map(filter_trivia);
 
         assert_eq!(
             result,
@@ -161,11 +162,7 @@ mod tests {
 
     #[test]
     fn should_lex_symbols() {
-        let result = lexer().parse(",(-)*").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse(",(-)*").into_result().map(filter_trivia);
 
         assert_eq!(
             result,
@@ -181,11 +178,7 @@ mod tests {
 
     #[test]
     fn should_lex_digits() {
-        let result = lexer().parse("1230 0 007").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("1230 0 007").into_result().map(filter_trivia);
 
         assert_eq!(
             result,
@@ -199,11 +192,7 @@ mod tests {
 
     #[test]
     fn should_lex_new_lines() {
-        let result = lexer().parse("\n\r \r\n").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("\n\r \r\n").into_result().map(filter_trivia);
 
         assert_eq!(
             result,
@@ -217,51 +206,31 @@ mod tests {
 
     #[test]
     fn should_fail_on_valid_keyword_chain() {
-        let result = lexer().parse("scsc").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("scsc").into_result().map(filter_trivia);
         assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..4)]));
     }
 
     #[test]
     fn should_fail_on_unknown_keyword() {
-        let result = lexer().parse("foo").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("foo").into_result().map(filter_trivia);
         assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..3)]));
     }
 
     #[test]
     fn should_fail_on_unknown_symbol() {
-        let result = lexer().parse("@").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("@").into_result().map(filter_trivia);
         assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..1)]));
     }
 
     #[test]
     fn should_fail_on_non_ascii_word() {
-        let result = lexer().parse("löl").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("löl").into_result().map(filter_trivia);
         assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..4)]));
     }
 
     #[test]
     fn should_fail_on_unknown_char() {
-        let result = lexer().parse("💝").into_result().map(|vec| {
-            vec.into_iter()
-                .filter(|(token, _)| !token.is_trivia() && *token != CrochetToken::EOF)
-                .collect()
-        });
+        let result = lexer().parse("💝").into_result().map(filter_trivia);
         assert_eq!(result, Ok(vec![(CrochetToken::Unknown, 0..4)]));
     }
 }
