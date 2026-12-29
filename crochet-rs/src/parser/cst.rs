@@ -1,5 +1,6 @@
 use crate::parser::lexer::lex;
-use crate::parser::tokens::CrochetToken;
+use crate::parser::tokens::{CrochetToken, Root as AST};
+use ast_node::AstNode;
 use cstree::build::Checkpoint;
 use cstree::prelude::GreenNodeBuilder;
 use cstree::syntax::ResolvedNode;
@@ -93,7 +94,7 @@ pub struct ParseError {
 
 #[derive(Debug, Clone)]
 pub struct ParseResult {
-    pub root: ResolvedNode<CrochetToken>,
+    pub ast: AST,
     pub errors: Vec<ParseError>,
 }
 
@@ -218,7 +219,7 @@ impl<'src> Parser<'src> {
         let root = ResolvedNode::<CrochetToken>::new_root_with_resolver(tree, interner);
 
         ParseResult {
-            root,
+            ast: AST::cast(&root).unwrap(),
             errors: self.errors,
         }
     }
@@ -646,16 +647,16 @@ mod tests {
         let result = parse(input);
 
         assert_eq!(
-            result.root.to_string(),
+            result.ast.node().to_string(),
             input,
             "Roundtrip failed\n{:#?}",
-            result.root
+            result.ast.node()
         );
         assert_eq!(
             result.errors,
             [],
             "Should not have errors\n{:#?}",
-            result.root
+            result.ast.node()
         );
 
         result
@@ -755,10 +756,10 @@ mod tests {
         let result = parse(input);
 
         assert_eq!(
-            result.root.to_string(),
+            result.ast.node().to_string(),
             input,
             "Roundtrip failed\n{:#?}",
-            result.root
+            result.ast.node()
         );
 
         assert_eq!(

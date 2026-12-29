@@ -228,16 +228,15 @@ impl Parenthesized {
 mod tests {
     use crate::parser::ast::StitchKind;
     use crate::parser::cst::parse;
-    use crate::parser::tokens::{Decrease, Increase, Instruction, Root};
-    use ast_node::AstNode;
+    use crate::parser::tokens::{Decrease, Increase, Instruction};
     use pretty_assertions::assert_eq;
     use std::assert_matches;
 
     fn parse_first_instruction(input: &str) -> Instruction {
         let result = parse(input);
 
-        let root = Root::cast(&result.root).unwrap();
-        let instructions = root
+        let instructions = result
+            .ast
             .pattern()
             .unwrap()
             .rows()
