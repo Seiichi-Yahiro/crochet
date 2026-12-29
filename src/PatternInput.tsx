@@ -2,11 +2,11 @@ import ReactCodeMirror, { basicSetup } from '@uiw/react-codemirror';
 import { send_to_bevy } from 'crochet-rs';
 import { useState } from 'react';
 import { crochetLang } from './codemirror/crochetlang.ts';
-import { darkScrollbarTheme } from './codemirror/scrollbar.ts';
+import { editorTheme } from './codemirror/editorTheme.ts';
 import { Button } from './components/Button.tsx';
 import { cn } from './utils/cn.ts';
 
-const extensions = [basicSetup(), darkScrollbarTheme, crochetLang()];
+const extensions = [basicSetup(), editorTheme, crochetLang()];
 
 type PatternInputProps = {
     className?: string;
