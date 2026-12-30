@@ -1,4 +1,4 @@
-use crate::parser::tokens::{
+pub use crate::parser::tokens::{
     CrochetToken, DecreaseInstruction, IncreaseInstruction, Instruction, InstructionGroup,
     IntegerLiteral, List, MagicRingInstruction, Parenthesized, Pattern, PatternRow, RepeatPrefix,
     RepeatSuffix, Root, StitchInstruction, StitchIntoInstruction, StitchLiteral,

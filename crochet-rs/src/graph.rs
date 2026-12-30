@@ -1,6 +1,7 @@
-use crate::pattern::Pattern;
-use crate::pattern::instruction::Instruction;
-use crate::pattern::stitch::Stitch;
+use crate::pattern::{
+    Decrease, Group, Increase, Instruction, MagicRing, Pattern, PatternStartInstruction,
+    STITCH_LENGTH, Stitch, StitchKind,
+};
 use bevy::log::*;
 use bevy::math::Vec3;
 use bevy::prelude::Resource;
@@ -16,7 +17,7 @@ pub struct NodeData {
     pos: Vec3,
     velocity: Vec3,
     edges: Vec<EdgeId>,
-    stitch: Stitch,
+    stitch: StitchKind,
 }
 
 impl NodeData {
@@ -106,8 +107,19 @@ impl From<&Pattern> for CrochetGraph {
         let mut prev_row_node_ids = Vec::<NodeId>::new();
         let mut mode = Mode::Flat;
 
+        match pattern.initial() {
+            PatternStartInstruction::MagicRing(MagicRing { stitches }) => {
+                mode = Mode::Circular;
+                prev_row_node_ids = graph.magic_ring(stitches);
+            }
+            PatternStartInstruction::Chain(_) => {
+                mode = Mode::Flat;
+                todo!()
+            }
+        }
+
         for row in pattern.rows() {
-            let consumable_nodes: &mut dyn Iterator<Item=NodeId> = match mode {
+            let consumable_nodes: &mut dyn Iterator<Item = NodeId> = match mode {
                 Mode::Circular => &mut prev_row_node_ids.iter().copied(),
                 Mode::Flat => &mut prev_row_node_ids.iter().rev().copied(),
             };
@@ -115,48 +127,69 @@ impl From<&Pattern> for CrochetGraph {
             let mut next_node_ids = Vec::new();
 
             for instruction in row.instructions() {
-                match instruction {
-                    Instruction::MagicRing(stitch_count) => {
-                        next_node_ids = graph.magic_ring(*stitch_count);
-                        mode = Mode::Circular;
-                    }
-                    Instruction::Stitch(stitch, amount) => {
-                        if *stitch == Stitch::Chain {
-                            for _ in 0..*amount {
-                                let node_id = graph.create_stitch(*stitch, &[]);
+                match *instruction {
+                    Instruction::Stitch(Stitch { executions, kind }) => match kind {
+                        StitchKind::Skip => {
+                            todo!()
+                        }
+                        StitchKind::Chain => {
+                            for _ in 0..executions {
+                                let node_id = graph.create_stitch(kind, &[]);
                                 next_node_ids.push(node_id);
                             }
-                        } else {
-                            for _ in 0..*amount {
+                        }
+                        _ => {
+                            for _ in 0..executions {
                                 let consumed_node_id = consumable_nodes.next().unwrap();
-                                let node_id = graph.create_stitch(*stitch, &[consumed_node_id]);
+                                let node_id = graph.create_stitch(kind, &[consumed_node_id]);
+                                next_node_ids.push(node_id);
+                            }
+                        }
+                    },
+                    Instruction::Increase(Increase {
+                        executions,
+                        ref stitches,
+                    }) => {
+                        debug_assert!(stitches.len() >= 2);
+
+                        for _ in 0..executions {
+                            let consumed_node_id = consumable_nodes.next().unwrap();
+
+                            for kind in stitches.iter().flatten() {
+                                let node_id = graph.create_stitch(kind, &[consumed_node_id]);
                                 next_node_ids.push(node_id);
                             }
                         }
                     }
-                    Instruction::Increase(stitch, amount) => {
-                        debug_assert!(*amount >= 2);
+                    Instruction::Decrease(Decrease {
+                        executions,
+                        kind,
+                        stitch_together_amount,
+                    }) => {
+                        let together_amount = stitch_together_amount as usize;
+                        debug_assert!(together_amount >= 2);
 
-                        let consumed_node_id = consumable_nodes.next().unwrap();
+                        for _ in 0..executions {
+                            let consumed_nodes: Vec<_> =
+                                consumable_nodes.take(together_amount).collect();
 
-                        for _ in 0..*amount {
-                            let node_id = graph.create_stitch(*stitch, &[consumed_node_id]);
+                            if consumed_nodes.len() < together_amount {
+                                panic!(
+                                    "Tried to decrease over {} stitches but only {} were available",
+                                    together_amount,
+                                    consumed_nodes.len()
+                                );
+                            }
+
+                            let node_id = graph.create_stitch(kind, &consumed_nodes);
                             next_node_ids.push(node_id);
                         }
                     }
-                    Instruction::Decrease(stitch, amount) => {
-                        let amount = *amount as usize;
-                        debug_assert!(amount >= 2);
-
-                        let consumed_nodes: Vec<_> =
-                            consumable_nodes.take(amount).collect();
-
-                        if consumed_nodes.len() < amount {
-                            panic!("Tried to decrease over {} stitches but only {} were available", amount, consumed_nodes.len());
-                        }
-
-                        let node_id = graph.create_stitch(*stitch, &consumed_nodes);
-                        next_node_ids.push(node_id);
+                    Instruction::Group(Group {
+                        executions,
+                        ref instructions,
+                    }) => {
+                        todo!()
                     }
                 }
             }
@@ -178,7 +211,7 @@ impl CrochetGraph {
         }
     }
 
-    fn add_node(&mut self, pos: Vec3, stitch: Stitch) -> NodeId {
+    fn add_node(&mut self, pos: Vec3, stitch: StitchKind) -> NodeId {
         let id = self.nodes.len();
 
         self.nodes.push(NodeData {
@@ -225,7 +258,7 @@ impl CrochetGraph {
         &self.edges
     }
 
-    pub fn edges_with_nodes(&self) -> impl Iterator<Item=EdgeWithNodes<'_>> {
+    pub fn edges_with_nodes(&self) -> impl Iterator<Item = EdgeWithNodes<'_>> {
         self.edges.iter().map(|edge| EdgeWithNodes {
             edge,
             from: &self.nodes[edge.from],
@@ -247,7 +280,7 @@ impl CrochetGraph {
                 let difference = node_a.pos - node_b.pos;
                 let distance = difference.length();
 
-                if distance < f32::EPSILON || distance > Stitch::SingleCrochet.length() * 2.0 {
+                if distance < f32::EPSILON || distance > STITCH_LENGTH * 2.0 {
                     continue;
                 }
 
@@ -301,15 +334,13 @@ impl CrochetGraph {
 }
 
 impl CrochetGraph {
-    fn magic_ring(&mut self, stitch_count: u32) -> Vec<NodeId> {
+    fn magic_ring(&mut self, stitches: &[Stitch]) -> Vec<NodeId> {
         // TODO verify first command
+        // TODO only stitches with insertions
 
-        assert!(stitch_count >= 3);
+        let stitch_count: u32 = stitches.iter().map(|st| st.executions).sum();
 
-        let stitch = Stitch::SingleCrochet;
-        let stitch_length = stitch.length();
-
-        let radius = stitch_count as f32 * stitch_length / TAU;
+        let radius = stitch_count as f32 * STITCH_LENGTH / TAU;
         let angle_step = TAU / stitch_count as f32;
 
         let position = |index: u32| {
@@ -317,18 +348,18 @@ impl CrochetGraph {
             Vec3::new(-radius * angle.sin(), 0.0, radius * angle.cos())
         };
 
-        let center_node = self.add_node(Vec3::ZERO, Stitch::Chain); // TODO
+        let center_node = self.add_node(Vec3::ZERO, StitchKind::Chain); // TODO
 
         let mut stitch_nodes = Vec::with_capacity(stitch_count as usize);
 
-        for index in 0..stitch_count {
-            let node_id = self.add_node(position(index), stitch);
+        for (index, stitch) in stitches.iter().flatten().enumerate() {
+            let node_id = self.add_node(position(index as u32), stitch);
 
             if let Some(&previous_node_id) = stitch_nodes.last() {
-                self.add_edge(previous_node_id, node_id, stitch_length, true);
+                self.add_edge(previous_node_id, node_id, STITCH_LENGTH, true);
             }
 
-            self.add_edge(center_node, node_id, stitch_length, false);
+            self.add_edge(center_node, node_id, STITCH_LENGTH, false);
 
             stitch_nodes.push(node_id);
 
@@ -340,7 +371,7 @@ impl CrochetGraph {
         let first_node_id = stitch_nodes[0];
         let last_node_id = *stitch_nodes.last().unwrap();
 
-        self.add_edge(last_node_id, first_node_id, stitch_length, false);
+        self.add_edge(last_node_id, first_node_id, STITCH_LENGTH, false);
 
         stitch_nodes
     }
@@ -375,15 +406,14 @@ impl CrochetGraph {
         last_node_pos + direction * stitch_length + Vec3::new(0.0, stitch_height, 0.0)
     }
 
-    fn create_stitch(&mut self, stitch: Stitch, insertions: &[NodeId]) -> NodeId {
-        let stitch_length = stitch.length();
+    fn create_stitch(&mut self, stitch: StitchKind, insertions: &[NodeId]) -> NodeId {
         let stitch_height = stitch.height();
 
         if let Some(last_stitch) = self.stitches.last() {
             let last_node_id = last_stitch.node_id;
 
             let pos = self.calculate_stitch_position(
-                stitch_length,
+                STITCH_LENGTH,
                 stitch_height,
                 last_node_id,
                 insertions,
@@ -391,7 +421,7 @@ impl CrochetGraph {
 
             let node_id = self.add_node(pos, stitch);
 
-            self.add_edge(last_node_id, node_id, stitch_length, true);
+            self.add_edge(last_node_id, node_id, STITCH_LENGTH, true);
 
             for &insertion in insertions {
                 self.add_edge(insertion, node_id, stitch_height, false);
