@@ -1,5 +1,5 @@
 use crate::parser::lexer::lex;
-use crate::parser::tokens::{CrochetToken, Root as AST};
+use crate::parser::tokens::{CrochetToken as Token, Root as AST};
 use ast_node::AstNode;
 use cstree::build::Checkpoint;
 use cstree::prelude::GreenNodeBuilder;
@@ -8,11 +8,11 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 trait TokenSet: Sized {
-    fn clone_with(&self, tokens: &[CrochetToken]) -> Self;
+    fn clone_with(&self, tokens: &[Token]) -> Self;
 }
 
-impl TokenSet for HashSet<CrochetToken> {
-    fn clone_with(&self, tokens: &[CrochetToken]) -> Self {
+impl TokenSet for HashSet<Token> {
+    fn clone_with(&self, tokens: &[Token]) -> Self {
         let mut set = self.clone();
         set.extend(tokens.into_iter());
         set
@@ -23,20 +23,20 @@ trait OneOrMany<T> {
     fn as_slice(&self) -> &[T];
 }
 
-impl OneOrMany<CrochetToken> for CrochetToken {
-    fn as_slice(&self) -> &[CrochetToken] {
+impl OneOrMany<Token> for Token {
+    fn as_slice(&self) -> &[Token] {
         std::slice::from_ref(self)
     }
 }
 
-impl OneOrMany<CrochetToken> for &[CrochetToken] {
-    fn as_slice(&self) -> &[CrochetToken] {
+impl OneOrMany<Token> for &[Token] {
+    fn as_slice(&self) -> &[Token] {
         self
     }
 }
 
-impl<const N: usize> OneOrMany<CrochetToken> for &[CrochetToken; N] {
-    fn as_slice(&self) -> &[CrochetToken] {
+impl<const N: usize> OneOrMany<Token> for &[Token; N] {
+    fn as_slice(&self) -> &[Token] {
         *self
     }
 }
@@ -45,11 +45,11 @@ impl<const N: usize> OneOrMany<CrochetToken> for &[CrochetToken; N] {
 struct TokenInput<'str> {
     src: &'str str,
     pos: usize,
-    tokens: Vec<(CrochetToken, Range<usize>)>,
+    tokens: Vec<(Token, Range<usize>)>,
 }
 
 impl<'src> TokenInput<'src> {
-    fn new(src: &'src str, tokens: Vec<(CrochetToken, Range<usize>)>) -> Self {
+    fn new(src: &'src str, tokens: Vec<(Token, Range<usize>)>) -> Self {
         Self {
             src,
             pos: 0,
@@ -57,11 +57,11 @@ impl<'src> TokenInput<'src> {
         }
     }
 
-    fn peek(&self) -> CrochetToken {
+    fn peek(&self) -> Token {
         self.tokens
             .get(self.pos)
             .map(|(token, _)| *token)
-            .unwrap_or(CrochetToken::EOF)
+            .unwrap_or(Token::EOF)
     }
 
     fn peek_span(&self) -> Range<usize> {
@@ -75,7 +75,7 @@ impl<'src> TokenInput<'src> {
         &self.src[span]
     }
 
-    fn advance(&mut self) -> Option<(CrochetToken, Range<usize>)> {
+    fn advance(&mut self) -> Option<(Token, Range<usize>)> {
         let pair = self.tokens.get(self.pos).cloned();
 
         if pair.is_some() {
@@ -85,17 +85,14 @@ impl<'src> TokenInput<'src> {
         pair
     }
 
-    fn at(&self, tokens: impl OneOrMany<CrochetToken>) -> bool {
+    fn at(&self, tokens: impl OneOrMany<Token>) -> bool {
         let tokens = tokens.as_slice();
         let next = self.peek();
 
         tokens.iter().any(|token| *token == next)
     }
 
-    fn eat(
-        &mut self,
-        tokens: impl OneOrMany<CrochetToken>,
-    ) -> Option<(CrochetToken, Range<usize>)> {
+    fn eat(&mut self, tokens: impl OneOrMany<Token>) -> Option<(Token, Range<usize>)> {
         if self.at(tokens) {
             self.advance()
         } else {
@@ -106,7 +103,7 @@ impl<'src> TokenInput<'src> {
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct ParseError {
-    pub expected: Vec<CrochetToken>,
+    pub expected: Vec<Token>,
     pub span: Range<usize>,
 }
 
@@ -119,7 +116,7 @@ pub struct ParseResult {
 #[derive(Debug)]
 pub struct Parser<'src> {
     input: TokenInput<'src>,
-    builder: GreenNodeBuilder<'static, 'static, CrochetToken>,
+    builder: GreenNodeBuilder<'static, 'static, Token>,
     errors: Vec<ParseError>,
 }
 
@@ -133,12 +130,12 @@ impl<'src> Parser<'src> {
     }
 
     fn eat_whitespace(&mut self) {
-        if let Some((token, span)) = self.input.eat(CrochetToken::Whitespace) {
+        if let Some((token, span)) = self.input.eat(Token::Whitespace) {
             self.builder.token(token, self.input.get_text(span));
         }
     }
 
-    fn ate(&mut self, tokens: impl OneOrMany<CrochetToken>) -> bool {
+    fn ate(&mut self, tokens: impl OneOrMany<Token>) -> bool {
         let Some((token, span)) = self.input.eat(tokens) else {
             return false;
         };
@@ -149,11 +146,7 @@ impl<'src> Parser<'src> {
         true
     }
 
-    fn expect(
-        &mut self,
-        tokens: impl OneOrMany<CrochetToken>,
-        mut recovery_points: HashSet<CrochetToken>,
-    ) {
+    fn expect(&mut self, tokens: impl OneOrMany<Token>, mut recovery_points: HashSet<Token>) {
         let tokens = tokens.as_slice();
 
         if self.ate(tokens) {
@@ -166,11 +159,11 @@ impl<'src> Parser<'src> {
         self.ate(tokens);
     }
 
-    fn expected(&mut self, tokens: &[CrochetToken], recovery_points: HashSet<CrochetToken>) {
+    fn expected(&mut self, tokens: &[Token], recovery_points: HashSet<Token>) {
         self.recover_until(recovery_points, tokens);
     }
 
-    fn recover_until(&mut self, recovery_points: HashSet<CrochetToken>, expected: &[CrochetToken]) {
+    fn recover_until(&mut self, recovery_points: HashSet<Token>, expected: &[Token]) {
         let mut consumed = Vec::new();
 
         while !recovery_points.contains(&self.input.peek()) {
@@ -195,7 +188,7 @@ impl<'src> Parser<'src> {
 
             let end = consumed
                 .iter()
-                .rfind(|(token, _)| *token != CrochetToken::Whitespace)
+                .rfind(|(token, _)| *token != Token::Whitespace)
                 .unwrap()
                 .1
                 .end;
@@ -203,7 +196,7 @@ impl<'src> Parser<'src> {
             start..end
         };
 
-        self.with(CrochetToken::Error, |this| {
+        self.with(Token::Error, |this| {
             for (token, span) in consumed {
                 this.builder.token(token, this.input.get_text(span));
             }
@@ -215,7 +208,7 @@ impl<'src> Parser<'src> {
         });
     }
 
-    fn with<T>(&mut self, node: CrochetToken, f: impl FnOnce(&mut Self) -> T) -> T {
+    fn with<T>(&mut self, node: Token, f: impl FnOnce(&mut Self) -> T) -> T {
         self.builder.start_node(node);
         let result = f(self);
         self.builder.finish_node();
@@ -225,7 +218,7 @@ impl<'src> Parser<'src> {
     fn finish(self) -> ParseResult {
         let (tree, cache) = self.builder.finish();
         let interner = cache.unwrap().into_interner().unwrap();
-        let root = ResolvedNode::<CrochetToken>::new_root_with_resolver(tree, interner);
+        let root = ResolvedNode::<Token>::new_root_with_resolver(tree, interner);
 
         ParseResult {
             ast: AST::cast(&root).unwrap(),
@@ -234,17 +227,17 @@ impl<'src> Parser<'src> {
     }
 
     fn parse(&mut self) {
-        self.with(CrochetToken::Root, |this| {
+        self.with(Token::Root, |this| {
             this.eat_whitespace();
-            this.parse_pattern(HashSet::from([CrochetToken::EOF]));
-            this.expect(CrochetToken::EOF, HashSet::new());
+            this.parse_pattern(HashSet::from([Token::EOF]));
+            this.expect(Token::EOF, HashSet::new());
         });
     }
 
-    fn parse_pattern(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::Pattern, |this| {
-            while !this.input.at(CrochetToken::EOF) {
-                if this.ate(CrochetToken::Newline) {
+    fn parse_pattern(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::Pattern, |this| {
+            while !this.input.at(Token::EOF) {
+                if this.ate(Token::Newline) {
                     continue;
                 }
 
@@ -253,88 +246,85 @@ impl<'src> Parser<'src> {
         });
     }
 
-    fn parse_pattern_row(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::PatternRow, |this| {
-            this.parse_instruction_list(recovery_points.clone_with(&[CrochetToken::Newline]));
+    fn parse_pattern_row(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::PatternRow, |this| {
+            this.parse_instruction_list(recovery_points.clone_with(&[Token::Newline]));
 
-            if !this.input.at(CrochetToken::EOF) {
-                this.expect(CrochetToken::Newline, recovery_points);
+            if !this.input.at(Token::EOF) {
+                this.expect(Token::Newline, recovery_points);
             }
         });
     }
 
-    fn parse_integer_literal(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::IntegerLiteral, |this| {
-            this.expect(CrochetToken::Integer, recovery_points);
+    fn parse_integer_literal(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::IntegerLiteral, |this| {
+            this.expect(Token::Integer, recovery_points);
         });
     }
 
-    fn parse_repeat_prefix(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::RepeatPrefix, |this| {
-            this.parse_integer_literal(recovery_points.clone_with(&[CrochetToken::Star]));
-            this.ate(CrochetToken::Star);
+    fn parse_repeat_prefix(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::RepeatPrefix, |this| {
+            this.parse_integer_literal(recovery_points.clone_with(&[Token::Star]));
+            this.ate(Token::Star);
         });
     }
 
-    fn parse_repeat_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::RepeatSuffix, |this| {
-            this.expect(
-                CrochetToken::Star,
-                recovery_points.clone_with(&[CrochetToken::Integer]),
-            );
+    fn parse_repeat_suffix(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::RepeatSuffix, |this| {
+            this.expect(Token::Star, recovery_points.clone_with(&[Token::Integer]));
 
             this.parse_integer_literal(recovery_points);
         })
     }
 
-    fn parse_instruction(&mut self, recovery_points: HashSet<CrochetToken>) {
+    fn parse_instruction(&mut self, recovery_points: HashSet<Token>) {
         let checkpoint = self.builder.checkpoint();
 
-        if self.input.at(CrochetToken::Integer) {
+        if self.input.at(Token::Integer) {
             self.parse_repeat_prefix(recovery_points.clone());
         }
 
         match self.input.peek() {
-            CrochetToken::LeftParen => {
+            Token::LeftParen => {
                 self.parse_instruction_group(checkpoint, recovery_points);
             }
-            CrochetToken::Sk
-            | CrochetToken::Ch
-            | CrochetToken::SlSt
-            | CrochetToken::Sl
-            | CrochetToken::Ss
-            | CrochetToken::Sc
-            | CrochetToken::Hdc
-            | CrochetToken::Dc
-            | CrochetToken::Tr
-            | CrochetToken::Dtr => {
+            Token::Sk
+            | Token::Ch
+            | Token::SlSt
+            | Token::Sl
+            | Token::Ss
+            | Token::Sc
+            | Token::Hdc
+            | Token::Dc
+            | Token::Tr
+            | Token::Dtr => {
                 self.parse_stitch(checkpoint, recovery_points);
             }
-            CrochetToken::Inc | CrochetToken::Increase => {
+            Token::Inc | Token::Increase => {
                 self.parse_unspecified_increase(checkpoint, recovery_points);
             }
-            CrochetToken::Dec | CrochetToken::Decrease => {
+            Token::Dec | Token::Decrease => {
                 self.parse_unspecified_decrease(checkpoint, recovery_points);
             }
             _ => {
                 // Keep in sync with branches above
                 self.expected(
                     &[
-                        CrochetToken::LeftParen,
-                        CrochetToken::Sk,
-                        CrochetToken::Ch,
-                        CrochetToken::SlSt,
-                        CrochetToken::Sl,
-                        CrochetToken::Ss,
-                        CrochetToken::Sc,
-                        CrochetToken::Hdc,
-                        CrochetToken::Dc,
-                        CrochetToken::Tr,
-                        CrochetToken::Dtr,
-                        CrochetToken::Inc,
-                        CrochetToken::Increase,
-                        CrochetToken::Dec,
-                        CrochetToken::Decrease,
+                        Token::LeftParen,
+                        Token::Sk,
+                        Token::Ch,
+                        Token::SlSt,
+                        Token::Sl,
+                        Token::Ss,
+                        Token::Sc,
+                        Token::Hdc,
+                        Token::Dc,
+                        Token::Tr,
+                        Token::Dtr,
+                        Token::Inc,
+                        Token::Increase,
+                        Token::Dec,
+                        Token::Decrease,
                     ],
                     recovery_points,
                 );
@@ -342,136 +332,117 @@ impl<'src> Parser<'src> {
         }
     }
 
-    fn parse_instruction_group(
-        &mut self,
-        checkpoint: Checkpoint,
-        recovery_points: HashSet<CrochetToken>,
-    ) {
-        self.with(CrochetToken::Parenthesized, |this| {
-            this.expect(CrochetToken::LeftParen, recovery_points.clone());
-            this.parse_instruction_list(recovery_points.clone_with(&[CrochetToken::RightParen]));
-            this.expect(CrochetToken::RightParen, recovery_points.clone());
+    fn parse_instruction_group(&mut self, checkpoint: Checkpoint, recovery_points: HashSet<Token>) {
+        self.with(Token::Parenthesized, |this| {
+            this.expect(Token::LeftParen, recovery_points.clone());
+            this.parse_instruction_list(recovery_points.clone_with(&[Token::RightParen]));
+            this.expect(Token::RightParen, recovery_points.clone());
         });
 
         match self.input.peek() {
-            CrochetToken::Star => {
+            Token::Star => {
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::InstructionGroup);
+                    .start_node_at(checkpoint, Token::InstructionGroup);
 
                 self.parse_repeat_suffix(recovery_points);
 
                 self.builder.finish_node();
             }
-            CrochetToken::In | CrochetToken::Into => {
+            Token::In | Token::Into => {
                 self.parse_into_suffix(checkpoint, recovery_points);
             }
             _ => {
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::InstructionGroup);
+                    .start_node_at(checkpoint, Token::InstructionGroup);
                 self.builder.finish_node();
             }
         }
     }
 
-    fn parse_instruction_list(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::List, |this| {
+    fn parse_instruction_list(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::List, |this| {
             loop {
-                this.parse_instruction(recovery_points.clone_with(&[CrochetToken::Comma]));
+                this.parse_instruction(recovery_points.clone_with(&[Token::Comma]));
 
-                if !this.ate(CrochetToken::Comma) {
+                if !this.ate(Token::Comma) {
                     break;
                 }
             }
         });
     }
 
-    fn parse_stitch_literal(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.with(CrochetToken::StitchLiteral, |this| {
+    fn parse_stitch_literal(&mut self, recovery_points: HashSet<Token>) {
+        self.with(Token::StitchLiteral, |this| {
             this.expect(
                 &[
-                    CrochetToken::Sk,
-                    CrochetToken::Ch,
-                    CrochetToken::SlSt,
-                    CrochetToken::Sl,
-                    CrochetToken::Ss,
-                    CrochetToken::Sc,
-                    CrochetToken::Hdc,
-                    CrochetToken::Dc,
-                    CrochetToken::Tr,
-                    CrochetToken::Dtr,
+                    Token::Sk,
+                    Token::Ch,
+                    Token::SlSt,
+                    Token::Sl,
+                    Token::Ss,
+                    Token::Sc,
+                    Token::Hdc,
+                    Token::Dc,
+                    Token::Tr,
+                    Token::Dtr,
                 ],
                 recovery_points,
             );
         });
     }
 
-    fn parse_stitch(&mut self, checkpoint: Checkpoint, recovery_points: HashSet<CrochetToken>) {
+    fn parse_stitch(&mut self, checkpoint: Checkpoint, recovery_points: HashSet<Token>) {
         self.parse_stitch_literal(recovery_points.clone());
 
         match self.input.peek() {
-            CrochetToken::Integer => {
+            Token::Integer => {
                 self.parse_stitch_together_suffix(recovery_points);
 
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::StitchTogetherInstruction);
+                    .start_node_at(checkpoint, Token::StitchTogetherInstruction);
                 self.builder.finish_node();
             }
-            CrochetToken::Hyphen => {
+            Token::Hyphen => {
                 self.parse_specified_increase_or_decrease(checkpoint, recovery_points);
             }
-            CrochetToken::In | CrochetToken::Into => {
+            Token::In | Token::Into => {
                 self.parse_into_suffix(checkpoint, recovery_points);
             }
             _ => {
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::StitchInstruction);
+                    .start_node_at(checkpoint, Token::StitchInstruction);
                 self.builder.finish_node();
             }
         }
     }
 
-    fn parse_stitch_together_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
-        self.parse_integer_literal(
-            recovery_points.clone_with(&[CrochetToken::Tog, CrochetToken::Together]),
-        );
+    fn parse_stitch_together_suffix(&mut self, recovery_points: HashSet<Token>) {
+        self.parse_integer_literal(recovery_points.clone_with(&[Token::Tog, Token::Together]));
 
-        self.expect(
-            &[CrochetToken::Tog, CrochetToken::Together],
-            recovery_points,
-        );
+        self.expect(&[Token::Tog, Token::Together], recovery_points);
     }
 
     fn parse_specified_increase_or_decrease(
         &mut self,
         checkpoint: Checkpoint,
-        recovery_points: HashSet<CrochetToken>,
+        recovery_points: HashSet<Token>,
     ) {
         self.expect(
-            CrochetToken::Hyphen,
-            recovery_points.clone_with(&[
-                CrochetToken::Inc,
-                CrochetToken::Increase,
-                CrochetToken::Dec,
-                CrochetToken::Decrease,
-            ]),
+            Token::Hyphen,
+            recovery_points.clone_with(&[Token::Inc, Token::Increase, Token::Dec, Token::Decrease]),
         );
 
         match self.input.peek() {
-            CrochetToken::Inc | CrochetToken::Increase => {
+            Token::Inc | Token::Increase => {
                 self.parse_unspecified_increase(checkpoint, recovery_points);
             }
-            CrochetToken::Dec | CrochetToken::Decrease => {
+            Token::Dec | Token::Decrease => {
                 self.parse_unspecified_decrease(checkpoint, recovery_points);
             }
             _ => {
                 // Keep in sync with branches above
                 self.expected(
-                    &[
-                        CrochetToken::Inc,
-                        CrochetToken::Increase,
-                        CrochetToken::Dec,
-                        CrochetToken::Decrease,
-                    ],
+                    &[Token::Inc, Token::Increase, Token::Dec, Token::Decrease],
                     recovery_points,
                 );
             }
@@ -481,15 +452,12 @@ impl<'src> Parser<'src> {
     fn parse_unspecified_increase(
         &mut self,
         checkpoint: Checkpoint,
-        recovery_points: HashSet<CrochetToken>,
+        recovery_points: HashSet<Token>,
     ) {
         self.builder
-            .start_node_at(checkpoint, CrochetToken::IncreaseInstruction);
+            .start_node_at(checkpoint, Token::IncreaseInstruction);
 
-        self.expect(
-            &[CrochetToken::Inc, CrochetToken::Increase],
-            recovery_points,
-        );
+        self.expect(&[Token::Inc, Token::Increase], recovery_points);
 
         self.builder.finish_node();
     }
@@ -497,119 +465,96 @@ impl<'src> Parser<'src> {
     fn parse_unspecified_decrease(
         &mut self,
         checkpoint: Checkpoint,
-        recovery_points: HashSet<CrochetToken>,
+        recovery_points: HashSet<Token>,
     ) {
         self.builder
-            .start_node_at(checkpoint, CrochetToken::DecreaseInstruction);
+            .start_node_at(checkpoint, Token::DecreaseInstruction);
 
         self.expect(
-            &[CrochetToken::Dec, CrochetToken::Decrease],
-            recovery_points.clone_with(&[CrochetToken::Over]),
+            &[Token::Dec, Token::Decrease],
+            recovery_points.clone_with(&[Token::Over]),
         );
 
-        if self.input.at(CrochetToken::Over) {
+        if self.input.at(Token::Over) {
             self.parse_decrease_suffix(recovery_points);
         }
 
         self.builder.finish_node();
     }
 
-    fn parse_decrease_suffix(&mut self, recovery_points: HashSet<CrochetToken>) {
+    fn parse_decrease_suffix(&mut self, recovery_points: HashSet<Token>) {
         self.expect(
-            CrochetToken::Over,
-            recovery_points.clone_with(&[
-                CrochetToken::Next,
-                CrochetToken::Integer,
-                CrochetToken::Sts,
-                CrochetToken::Stitches,
-            ]),
+            Token::Over,
+            recovery_points.clone_with(&[Token::Next, Token::Integer, Token::Sts, Token::Stitches]),
         );
 
-        self.ate(CrochetToken::Next);
+        self.ate(Token::Next);
 
-        self.parse_integer_literal(
-            recovery_points.clone_with(&[CrochetToken::Sts, CrochetToken::Stitches]),
-        );
+        self.parse_integer_literal(recovery_points.clone_with(&[Token::Sts, Token::Stitches]));
 
-        self.expect(
-            &[CrochetToken::Sts, CrochetToken::Stitches],
-            recovery_points,
-        );
+        self.expect(&[Token::Sts, Token::Stitches], recovery_points);
     }
 
-    fn parse_into_suffix(
-        &mut self,
-        checkpoint: Checkpoint,
-        recovery_points: HashSet<CrochetToken>,
-    ) {
+    fn parse_into_suffix(&mut self, checkpoint: Checkpoint, recovery_points: HashSet<Token>) {
         self.expect(
-            &[CrochetToken::In, CrochetToken::Into],
+            &[Token::In, Token::Into],
             recovery_points.clone_with(&[
-                CrochetToken::Next,
-                CrochetToken::A,
-                CrochetToken::Mr,
-                CrochetToken::Mc,
-                CrochetToken::Magic,
+                Token::Next,
+                Token::A,
+                Token::Mr,
+                Token::Mc,
+                Token::Magic,
             ]),
         );
 
         match self.input.peek() {
-            CrochetToken::Next => {
-                self.expect(CrochetToken::Next, recovery_points.clone());
-                self.expect(&[CrochetToken::St, CrochetToken::Stitch], recovery_points);
+            Token::Next => {
+                self.expect(Token::Next, recovery_points.clone());
+                self.expect(&[Token::St, Token::Stitch], recovery_points);
 
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::StitchIntoInstruction);
+                    .start_node_at(checkpoint, Token::StitchIntoInstruction);
                 self.builder.finish_node();
             }
-            CrochetToken::A => {
-                self.expect(CrochetToken::A, recovery_points.clone());
+            Token::A => {
+                self.expect(Token::A, recovery_points.clone());
 
                 match self.input.peek() {
-                    CrochetToken::Mr | CrochetToken::Mc => {
-                        self.expect(&[CrochetToken::Mr, CrochetToken::Mc], recovery_points);
+                    Token::Mr | Token::Mc => {
+                        self.expect(&[Token::Mr, Token::Mc], recovery_points);
                     }
-                    CrochetToken::Magic => {
-                        self.expect(CrochetToken::Magic, recovery_points.clone());
+                    Token::Magic => {
+                        self.expect(Token::Magic, recovery_points.clone());
 
-                        self.expect(&[CrochetToken::Ring, CrochetToken::Circle], recovery_points);
+                        self.expect(&[Token::Ring, Token::Circle], recovery_points);
                     }
                     _ => {
-                        self.expected(
-                            &[CrochetToken::Mr, CrochetToken::Mc, CrochetToken::Magic],
-                            recovery_points,
-                        );
+                        self.expected(&[Token::Mr, Token::Mc, Token::Magic], recovery_points);
                     }
                 }
 
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
+                    .start_node_at(checkpoint, Token::MagicRingInstruction);
                 self.builder.finish_node();
             }
-            CrochetToken::Mr | CrochetToken::Mc => {
-                self.expect(&[CrochetToken::Mr, CrochetToken::Mc], recovery_points);
+            Token::Mr | Token::Mc => {
+                self.expect(&[Token::Mr, Token::Mc], recovery_points);
 
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
+                    .start_node_at(checkpoint, Token::MagicRingInstruction);
                 self.builder.finish_node();
             }
-            CrochetToken::Magic => {
-                self.expect(CrochetToken::Magic, recovery_points.clone());
-                self.expect(&[CrochetToken::Ring, CrochetToken::Circle], recovery_points);
+            Token::Magic => {
+                self.expect(Token::Magic, recovery_points.clone());
+                self.expect(&[Token::Ring, Token::Circle], recovery_points);
 
                 self.builder
-                    .start_node_at(checkpoint, CrochetToken::MagicRingInstruction);
+                    .start_node_at(checkpoint, Token::MagicRingInstruction);
                 self.builder.finish_node();
             }
             _ => {
                 self.expected(
-                    &[
-                        CrochetToken::Next,
-                        CrochetToken::A,
-                        CrochetToken::Mr,
-                        CrochetToken::Mc,
-                        CrochetToken::Magic,
-                    ],
+                    &[Token::Next, Token::A, Token::Mr, Token::Mc, Token::Magic],
                     recovery_points,
                 );
             }
@@ -617,7 +562,7 @@ impl<'src> Parser<'src> {
     }
 }
 
-pub fn parse_tokens(src: &str, tokens: Vec<(CrochetToken, Range<usize>)>) -> ParseResult {
+pub fn parse_tokens(src: &str, tokens: Vec<(Token, Range<usize>)>) -> ParseResult {
     let mut parser = Parser::new(TokenInput::new(src, tokens));
     parser.parse();
     parser.finish()
