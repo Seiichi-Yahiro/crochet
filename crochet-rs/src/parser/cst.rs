@@ -311,16 +311,7 @@ impl<'src> Parser<'src> {
                 self.expected(
                     &[
                         Token::LeftParen,
-                        Token::Sk,
-                        Token::Ch,
-                        Token::SlSt,
-                        Token::Sl,
-                        Token::Ss,
-                        Token::Sc,
-                        Token::Hdc,
-                        Token::Dc,
-                        Token::Tr,
-                        Token::Dtr,
+                        Token::StitchLiteral,
                         Token::Inc,
                         Token::Increase,
                         Token::Dec,
