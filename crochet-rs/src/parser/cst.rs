@@ -64,13 +64,6 @@ impl<'src> TokenInput<'src> {
             .unwrap_or(Token::EOF)
     }
 
-    fn peek_span(&self) -> Span {
-        self.tokens
-            .get(self.pos)
-            .map(|(_, span)| span.clone())
-            .unwrap_or_else(|| self.src.len()..self.src.len())
-    }
-
     fn get_text(&self, span: Span) -> &'src str {
         &self.src[span]
     }
@@ -129,19 +122,43 @@ impl<'src> Parser<'src> {
         }
     }
 
+    fn next_non_trivia_index(&self) -> Option<usize> {
+        (self.input.pos..self.input.tokens.len())
+            .find(|&i| self.input.tokens[i].0 != Token::Whitespace)
+    }
+
+    fn peek(&self) -> Token {
+        self.next_non_trivia_index()
+            .map(|i| self.input.tokens[i].0)
+            .unwrap_or(Token::EOF)
+    }
+
+    fn peek_span(&self) -> Span {
+        self.next_non_trivia_index()
+            .map(|i| self.input.tokens[i].1.clone())
+            .unwrap_or_else(|| self.input.src.len()..self.input.src.len())
+    }
+
+    fn at(&self, tokens: impl OneOrMany<Token>) -> bool {
+        let next = self.peek();
+        tokens.as_slice().iter().any(|token| *token == next)
+    }
+
     fn eat_whitespace(&mut self) {
-        if let Some((token, span)) = self.input.eat(Token::Whitespace) {
+        while let Some((token, span)) = self.input.eat(Token::Whitespace) {
             self.builder.token(token, self.input.get_text(span));
         }
     }
 
     fn ate(&mut self, tokens: impl OneOrMany<Token>) -> bool {
-        let Some((token, span)) = self.input.eat(tokens) else {
+        if !self.at(tokens) {
             return false;
-        };
+        }
 
-        self.builder.token(token, self.input.get_text(span));
         self.eat_whitespace();
+
+        let (token, span) = self.input.advance().unwrap();
+        self.builder.token(token, self.input.get_text(span));
 
         true
     }
@@ -164,9 +181,11 @@ impl<'src> Parser<'src> {
     }
 
     fn recover_until(&mut self, recovery_points: HashSet<Token>, expected: &[Token]) {
+        self.eat_whitespace();
+
         let mut consumed = Vec::new();
 
-        while !recovery_points.contains(&self.input.peek()) {
+        while !recovery_points.contains(&self.peek()) {
             if let Some(token_and_span) = self.input.advance() {
                 consumed.push(token_and_span);
             } else {
@@ -177,7 +196,7 @@ impl<'src> Parser<'src> {
         if consumed.is_empty() {
             self.errors.push(ParseError {
                 expected: expected.to_vec(),
-                span: self.input.peek_span(),
+                span: self.peek_span(),
             });
 
             return;
@@ -185,13 +204,7 @@ impl<'src> Parser<'src> {
 
         let error_span = {
             let start = consumed.first().unwrap().1.start;
-
-            let end = consumed
-                .iter()
-                .rfind(|(token, _)| *token != Token::Whitespace)
-                .unwrap()
-                .1
-                .end;
+            let end = consumed.last().unwrap().1.end;
 
             start..end
         };
@@ -208,7 +221,13 @@ impl<'src> Parser<'src> {
         });
     }
 
+    fn checkpoint(&mut self) -> Checkpoint {
+        self.eat_whitespace();
+        self.builder.checkpoint()
+    }
+
     fn with<T>(&mut self, node: Token, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.eat_whitespace();
         self.builder.start_node(node);
         let result = f(self);
         self.builder.finish_node();
@@ -227,21 +246,24 @@ impl<'src> Parser<'src> {
     }
 
     fn parse(&mut self) {
-        self.with(Token::Root, |this| {
-            this.eat_whitespace();
-            this.parse_pattern(HashSet::from([Token::EOF]));
-            this.expect(Token::EOF, HashSet::new());
-        });
+        self.builder.start_node(Token::Root);
+
+        self.parse_pattern(HashSet::from([Token::EOF]));
+
+        self.expect(Token::EOF, HashSet::new());
+        self.builder.finish_node();
     }
 
     fn parse_pattern(&mut self, recovery_points: HashSet<Token>) {
         self.with(Token::Pattern, |this| {
-            while !this.input.at(Token::EOF) {
+            while !this.at(Token::EOF) {
                 if this.ate(Token::Newline) {
                     continue;
                 }
 
                 this.parse_pattern_row(recovery_points.clone());
+
+                this.ate(Token::Newline);
             }
         });
     }
@@ -249,10 +271,6 @@ impl<'src> Parser<'src> {
     fn parse_pattern_row(&mut self, recovery_points: HashSet<Token>) {
         self.with(Token::PatternRow, |this| {
             this.parse_instruction_list(recovery_points.clone_with(&[Token::Newline]));
-
-            if !this.input.at(Token::EOF) {
-                this.expect(Token::Newline, recovery_points);
-            }
         });
     }
 
@@ -278,13 +296,13 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_instruction(&mut self, recovery_points: HashSet<Token>) {
-        let checkpoint = self.builder.checkpoint();
+        let checkpoint = self.checkpoint();
 
-        if self.input.at(Token::Integer) {
+        if self.at(Token::Integer) {
             self.parse_repeat_prefix(recovery_points.clone());
         }
 
-        match self.input.peek() {
+        match self.peek() {
             Token::LeftParen => {
                 self.parse_instruction_group(checkpoint, recovery_points);
             }
@@ -330,7 +348,7 @@ impl<'src> Parser<'src> {
             this.expect(Token::RightParen, recovery_points.clone());
         });
 
-        match self.input.peek() {
+        match self.peek() {
             Token::Star => {
                 self.builder
                     .start_node_at(checkpoint, Token::InstructionGroup);
@@ -385,7 +403,7 @@ impl<'src> Parser<'src> {
     fn parse_stitch(&mut self, checkpoint: Checkpoint, recovery_points: HashSet<Token>) {
         self.parse_stitch_literal(recovery_points.clone());
 
-        match self.input.peek() {
+        match self.peek() {
             Token::Integer => {
                 self.parse_stitch_together_suffix(recovery_points);
 
@@ -423,7 +441,7 @@ impl<'src> Parser<'src> {
             recovery_points.clone_with(&[Token::Inc, Token::Increase, Token::Dec, Token::Decrease]),
         );
 
-        match self.input.peek() {
+        match self.peek() {
             Token::Inc | Token::Increase => {
                 self.parse_unspecified_increase(checkpoint, recovery_points);
             }
@@ -466,7 +484,7 @@ impl<'src> Parser<'src> {
             recovery_points.clone_with(&[Token::Over]),
         );
 
-        if self.input.at(Token::Over) {
+        if self.at(Token::Over) {
             self.parse_decrease_suffix(recovery_points);
         }
 
@@ -498,7 +516,7 @@ impl<'src> Parser<'src> {
             ]),
         );
 
-        match self.input.peek() {
+        match self.peek() {
             Token::Next => {
                 self.expect(Token::Next, recovery_points.clone());
                 self.expect(&[Token::St, Token::Stitch], recovery_points);
@@ -510,7 +528,7 @@ impl<'src> Parser<'src> {
             Token::A => {
                 self.expect(Token::A, recovery_points.clone());
 
-                match self.input.peek() {
+                match self.peek() {
                     Token::Mr | Token::Mc => {
                         self.expect(&[Token::Mr, Token::Mc], recovery_points);
                     }
@@ -879,5 +897,18 @@ mod tests {
             "{:#?}",
             result.errors
         );
+    }
+
+    #[test]
+    fn nodes_do_not_contain_leading_or_trailing_whitespaces() {
+        let input = r"
+             6  sc in a mr
+
+             2    sc, sc - inc    ,    dec over  2  sts
+        ";
+
+        let result = parse_str(input);
+
+        insta::assert_debug_snapshot!(result.ast.node());
     }
 }

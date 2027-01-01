@@ -1,0 +1,59 @@
+---
+source: src/parser/cst.rs
+expression: result.ast.node()
+---
+Root@0..93
+  Pattern@0..85
+    Newline@0..1 "\n"
+    Whitespace@1..14 "             "
+    PatternRow@14..27
+      List@14..27
+        MagicRingInstruction@14..27
+          RepeatPrefix@14..15
+            IntegerLiteral@14..15
+              Integer@14..15 "6"
+          Whitespace@15..17 "  "
+          StitchLiteral@17..19
+            Sc@17..19 "sc"
+          Whitespace@19..20 " "
+          In@20..22 "in"
+          Whitespace@22..23 " "
+          A@23..24 "a"
+          Whitespace@24..25 " "
+          Mr@25..27 "mr"
+    Newline@27..28 "\n"
+    Newline@28..29 "\n"
+    Whitespace@29..42 "             "
+    PatternRow@42..84
+      List@42..84
+        StitchInstruction@42..49
+          RepeatPrefix@42..43
+            IntegerLiteral@42..43
+              Integer@42..43 "2"
+          Whitespace@43..47 "    "
+          StitchLiteral@47..49
+            Sc@47..49 "sc"
+        Comma@49..50 ","
+        Whitespace@50..51 " "
+        IncreaseInstruction@51..59
+          StitchLiteral@51..53
+            Sc@51..53 "sc"
+          Whitespace@53..54 " "
+          Hyphen@54..55 "-"
+          Whitespace@55..56 " "
+          Inc@56..59 "inc"
+        Whitespace@59..63 "    "
+        Comma@63..64 ","
+        Whitespace@64..68 "    "
+        DecreaseInstruction@68..84
+          Dec@68..71 "dec"
+          Whitespace@71..72 " "
+          Over@72..76 "over"
+          Whitespace@76..78 "  "
+          IntegerLiteral@78..79
+            Integer@78..79 "2"
+          Whitespace@79..81 "  "
+          Sts@81..84 "sts"
+    Newline@84..85 "\n"
+  Whitespace@85..93 "        "
+  EOF@93..93 ""
