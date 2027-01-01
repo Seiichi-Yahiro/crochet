@@ -1,3 +1,4 @@
+use crate::parser::Span;
 use crate::parser::lexer::lex;
 use crate::parser::tokens::{CrochetToken as Token, Root as AST};
 use ast_node::AstNode;
@@ -5,7 +6,6 @@ use cstree::build::Checkpoint;
 use cstree::prelude::GreenNodeBuilder;
 use cstree::syntax::ResolvedNode;
 use std::collections::HashSet;
-use std::ops::Range;
 
 trait TokenSet: Sized {
     fn clone_with(&self, tokens: &[Token]) -> Self;
@@ -45,11 +45,11 @@ impl<const N: usize> OneOrMany<Token> for &[Token; N] {
 struct TokenInput<'str> {
     src: &'str str,
     pos: usize,
-    tokens: Vec<(Token, Range<usize>)>,
+    tokens: Vec<(Token, Span)>,
 }
 
 impl<'src> TokenInput<'src> {
-    fn new(src: &'src str, tokens: Vec<(Token, Range<usize>)>) -> Self {
+    fn new(src: &'src str, tokens: Vec<(Token, Span)>) -> Self {
         Self {
             src,
             pos: 0,
@@ -64,18 +64,18 @@ impl<'src> TokenInput<'src> {
             .unwrap_or(Token::EOF)
     }
 
-    fn peek_span(&self) -> Range<usize> {
+    fn peek_span(&self) -> Span {
         self.tokens
             .get(self.pos)
             .map(|(_, span)| span.clone())
             .unwrap_or_else(|| self.src.len()..self.src.len())
     }
 
-    fn get_text(&self, span: Range<usize>) -> &'src str {
+    fn get_text(&self, span: Span) -> &'src str {
         &self.src[span]
     }
 
-    fn advance(&mut self) -> Option<(Token, Range<usize>)> {
+    fn advance(&mut self) -> Option<(Token, Span)> {
         let pair = self.tokens.get(self.pos).cloned();
 
         if pair.is_some() {
@@ -92,7 +92,7 @@ impl<'src> TokenInput<'src> {
         tokens.iter().any(|token| *token == next)
     }
 
-    fn eat(&mut self, tokens: impl OneOrMany<Token>) -> Option<(Token, Range<usize>)> {
+    fn eat(&mut self, tokens: impl OneOrMany<Token>) -> Option<(Token, Span)> {
         if self.at(tokens) {
             self.advance()
         } else {
@@ -104,7 +104,7 @@ impl<'src> TokenInput<'src> {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct ParseError {
     pub expected: Vec<Token>,
-    pub span: Range<usize>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -553,7 +553,7 @@ impl<'src> Parser<'src> {
     }
 }
 
-pub fn parse_tokens(src: &str, tokens: Vec<(Token, Range<usize>)>) -> ParseResult {
+pub fn parse_tokens(src: &str, tokens: Vec<(Token, Span)>) -> ParseResult {
     let mut parser = Parser::new(TokenInput::new(src, tokens));
     parser.parse();
     parser.finish()

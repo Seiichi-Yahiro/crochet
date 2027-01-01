@@ -1,10 +1,10 @@
+use crate::parser::Span;
 use crate::parser::tokens::CrochetToken;
 use chumsky::Parser as ChumskyParser;
 use chumsky::prelude::*;
 use chumsky::text::{inline_whitespace, newline};
-use std::ops::Range;
 
-pub fn lexer<'src>() -> impl ChumskyParser<'src, &'src str, Vec<(CrochetToken, Range<usize>)>> {
+pub fn lexer<'src>() -> impl ChumskyParser<'src, &'src str, Vec<(CrochetToken, Span)>> {
     let alpha1 = any()
         .filter(|ch: &char| ch.is_alphabetic())
         .repeated()
@@ -85,7 +85,7 @@ pub fn lexer<'src>() -> impl ChumskyParser<'src, &'src str, Vec<(CrochetToken, R
         })
 }
 
-pub fn lex(input: &str) -> Vec<(CrochetToken, Range<usize>)> {
+pub fn lex(input: &str) -> Vec<(CrochetToken, Span)> {
     lexer().parse(input).into_output().unwrap_or_else(Vec::new)
 }
 
@@ -94,7 +94,7 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
 
-    fn filter_trivia(vec: Vec<(CrochetToken, Range<usize>)>) -> Vec<(CrochetToken, Range<usize>)> {
+    fn filter_trivia(vec: Vec<(CrochetToken, Span)>) -> Vec<(CrochetToken, Span)> {
         vec.into_iter()
             .filter(|(token, _)| match *token {
                 CrochetToken::Whitespace | CrochetToken::EOF => false,
